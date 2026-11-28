@@ -1,14 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Layers, FileText, LayoutList } from 'lucide-react';
+import { FileText, LayoutList } from 'lucide-react';
 import { Timeline } from '../lib/types';
-import { diffTimelines, summarize, renderGitText } from '../lib/diff';
-import { GhostTimelineView } from './GhostTimelineView';
+import { diffTimelines, renderGitText } from '../lib/diff';
 
 interface DiffViewerProps {
   baseTimeline: Timeline;
   variationTimeline: Timeline;
+  onSelectClip?: (clipId: string, time: number) => void;
 }
 
 export interface LegacyClipDiff {
@@ -46,103 +46,92 @@ export function computeTimelineDiff(base: Timeline, target: Timeline): LegacyCli
   });
 }
 
-export function DiffViewer({ baseTimeline, variationTimeline }: DiffViewerProps) {
-  const [viewMode, setViewMode] = useState<'cards' | 'ghost' | 'git'>('cards');
+export function DiffViewer({ baseTimeline, variationTimeline, onSelectClip }: DiffViewerProps) {
+  const [viewMode, setViewMode] = useState<'cards' | 'git'>('cards');
   const diffResult = diffTimelines(baseTimeline, variationTimeline);
-  const summaryLines = summarize(diffResult);
   const gitText = renderGitText(diffResult);
 
-  const { addedCount, removedCount, modifiedCount } = diffResult;
+  const changedItems = diffResult.items.filter((item) => item.status !== 'unchanged');
+  const totalChanges = changedItems.length;
+
+  const baseDuration = baseTimeline.clips.reduce((max, c) => Math.max(max, c.start + c.dur), 0);
+  const varDuration = variationTimeline.clips.reduce((max, c) => Math.max(max, c.start + c.dur), 0);
+  const durationDelta = varDuration - baseDuration;
+
+  let summarySentence = 'No changes';
+  if (totalChanges > 0) {
+    const changeLabel = `${totalChanges} ${totalChanges === 1 ? 'change' : 'changes'}`;
+    if (Math.abs(durationDelta) >= 0.05) {
+      summarySentence = `${changeLabel} · ${Math.abs(durationDelta).toFixed(1)}s ${durationDelta < 0 ? 'shorter' : 'longer'} overall`;
+    } else {
+      summarySentence = changeLabel;
+    }
+  }
 
   return (
-    <div className="bg-[#121214] border border-[#222226] rounded-2xl p-4 text-xs space-y-3">
-      {/* Diff Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-[#222226] text-[11px]">
-        <div className="flex items-center space-x-2">
-          <span className="font-semibold text-[#ffffff]">Timeline Diff</span>
-          <div className="flex items-center space-x-1.5 font-mono text-[10px]">
-            <span className="text-[#4aa56b] bg-[#4aa56b]/12 px-2 py-0.5 rounded-full">
-              +{addedCount} added
-            </span>
-            <span className="text-[#c9973a] bg-[#c9973a]/12 px-2 py-0.5 rounded-full">
-              ~{modifiedCount} modified
-            </span>
-            <span className="text-[#c9605f] bg-[#c9605f]/12 px-2 py-0.5 rounded-full">
-              -{removedCount} removed
-            </span>
-          </div>
-        </div>
+    <div className="bg-[#161616] border border-[#262626] rounded-xl p-3 text-xs space-y-2.5">
+      {/* Compact Header: One-sentence summary + segmented control */}
+      <div className="flex flex-col gap-2 pb-2.5 border-b border-[#262626]">
+        <p className="text-[13px] leading-snug text-[var(--text-2)] tabular-nums">
+          {summarySentence}
+        </p>
 
-        {/* View mode toggle */}
-        <div className="flex items-center bg-[#000000] rounded-full p-0.5 border border-[#222226] text-[10px]">
+        {/* View mode toggle - Cards | Git text (28px tall, 8px radius) */}
+        <div className="h-[28px] rounded-[8px] grid grid-cols-2 bg-[#121212] p-0.5 border border-[#262626] text-[11px] w-full">
           <button
             type="button"
             onClick={() => setViewMode('cards')}
-            className={`px-3 py-1 rounded-full transition flex items-center gap-1 ${
-              viewMode === 'cards' ? 'bg-[#5b8def] text-[#000000] font-semibold' : 'text-[#8e8e93] hover:text-[#ffffff]'
+            className={`h-full rounded-[6px] transition flex items-center justify-center gap-1.5 ${
+              viewMode === 'cards'
+                ? 'bg-[var(--bg-raised)] text-[var(--text)] font-medium'
+                : 'bg-transparent text-[var(--text-2)] hover:text-[var(--text)]'
             }`}
+            title="Summary Cards View"
           >
-            <LayoutList className="w-3 h-3" />
-            <span>Summary Cards</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('ghost')}
-            className={`px-3 py-1 rounded-full transition flex items-center gap-1 ${
-              viewMode === 'ghost' ? 'bg-[#5b8def] text-[#000000] font-semibold' : 'text-[#8e8e93] hover:text-[#ffffff]'
-            }`}
-          >
-            <Layers className="w-3 h-3" />
-            <span>Ghost Timeline</span>
+            <LayoutList className="w-3 h-3 shrink-0" />
+            <span className="truncate">Cards</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode('git')}
-            className={`px-3 py-1 rounded-full transition font-mono flex items-center gap-1 ${
-              viewMode === 'git' ? 'bg-[#5b8def] text-[#000000] font-semibold' : 'text-[#8e8e93] hover:text-[#ffffff]'
+            className={`h-full rounded-[6px] transition flex items-center justify-center gap-1.5 ${
+              viewMode === 'git'
+                ? 'bg-[var(--bg-raised)] text-[var(--text)] font-medium'
+                : 'bg-transparent text-[var(--text-2)] hover:text-[var(--text)]'
             }`}
+            title="Git Text Diff View"
           >
-            <FileText className="w-3 h-3" />
-            <span>Git Text Diff</span>
+            <FileText className="w-3 h-3 shrink-0" />
+            <span className="truncate">Git text</span>
           </button>
         </div>
       </div>
 
-      {/* Summary Bullet Points */}
-      {summaryLines.length > 0 && summaryLines[0] !== 'No changes detected.' && (
-        <div className="p-3 bg-[#121214] rounded-xl border border-[#222226] space-y-1">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#8e8e93] block mb-1">
-            Change Summary (Biggest First):
-          </span>
-          {summaryLines.map((line, i) => (
-            <div key={i} className="text-[11px] text-[#ffffff] flex items-start gap-1.5">
-              <span className="text-[#8e8e93] font-bold">&bull;</span>
-              <span>{line}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* Mode 1: Cards View */}
       {viewMode === 'cards' && (
-        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-          {diffResult.items
-            .filter((item) => item.status !== 'unchanged')
-            .map((d, idx) => {
+        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+          {changedItems.map((d, idx) => {
               if (d.status === 'added' && d.after) {
                 return (
                   <div
                     key={`diff-${idx}`}
-                    className="p-2.5 rounded-xl bg-[#121214] border border-[#222226] flex items-center justify-between"
+                    onClick={() => onSelectClip?.(d.after!.id, d.after!.start)}
+                    className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] hover:border-[#3e3e44] hover:bg-[#222222] cursor-pointer transition flex items-center justify-between gap-2 group"
+                    title="Click to scroll timeline to this clip and highlight it"
                   >
-                    <div>
-                      <span className="font-mono text-[10px] font-medium mr-1.5 bg-[#4aa56b]/12 text-[#4aa56b] px-1.5 py-0.5 rounded">[+ ADD]</span>
-                      <span className="font-medium text-[#ffffff]">{d.after.name}</span>
-                      <span className="text-[10px] ml-2 text-[#8e8e93] font-mono">
-                        ({d.after.track} &bull; {d.after.start.toFixed(1)}s &ndash; {(d.after.start + d.after.dur).toFixed(1)}s)
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#4b9b74] shrink-0" />
+                      <span className="text-[10px] font-medium bg-[#4b9b74]/10 text-[#86cfb0] border border-[#4b9b74]/25 px-1.5 py-0.5 rounded shrink-0">
+                        Added
+                      </span>
+                      <span className="font-medium text-[#f4f4f5] truncate">{d.after.name}</span>
+                      <span className="text-[10px] text-[#71717a] font-mono shrink-0">
+                        {d.after.track}
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-[#8e8e93]">{d.after.dur.toFixed(1)}s</span>
+                    <span className="font-mono tabular-nums text-[10px] text-[#a1a1aa] shrink-0">
+                      {d.after.start.toFixed(1)}s &middot; {d.after.dur.toFixed(1)}s
+                    </span>
                   </div>
                 );
               }
@@ -151,16 +140,23 @@ export function DiffViewer({ baseTimeline, variationTimeline }: DiffViewerProps)
                 return (
                   <div
                     key={`diff-${idx}`}
-                    className="p-2.5 rounded-xl bg-[#121214] border border-[#222226] flex items-center justify-between"
+                    onClick={() => onSelectClip?.(d.before!.id, d.before!.start)}
+                    className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] hover:border-[#3e3e44] hover:bg-[#222222] cursor-pointer transition flex items-center justify-between gap-2 group"
+                    title="Click to scroll timeline to this removed clip's position"
                   >
-                    <div>
-                      <span className="font-mono text-[10px] font-medium mr-1.5 bg-[#c9605f]/12 text-[#c9605f] px-1.5 py-0.5 rounded">[- DEL]</span>
-                      <span className="font-medium line-through text-[#8e8e93]">{d.before.name}</span>
-                      <span className="text-[10px] ml-2 text-[#8e8e93] font-mono">
-                        ({d.before.track} &bull; {d.before.start.toFixed(1)}s)
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#b85c62] shrink-0" />
+                      <span className="text-[10px] font-medium bg-[#b85c62]/10 text-[#dfa2a6] border border-[#b85c62]/25 px-1.5 py-0.5 rounded shrink-0">
+                        Removed
+                      </span>
+                      <span className="font-medium line-through text-[#a1a1aa] truncate">{d.before.name}</span>
+                      <span className="text-[10px] text-[#71717a] font-mono shrink-0">
+                        {d.before.track}
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-[#8e8e93]">{d.before.dur.toFixed(1)}s</span>
+                    <span className="font-mono tabular-nums text-[10px] text-[#71717a] shrink-0">
+                      {d.before.start.toFixed(1)}s &middot; {d.before.dur.toFixed(1)}s
+                    </span>
                   </div>
                 );
               }
@@ -169,24 +165,26 @@ export function DiffViewer({ baseTimeline, variationTimeline }: DiffViewerProps)
                 return (
                   <div
                     key={`diff-${idx}`}
-                    className="p-2.5 rounded-xl bg-[#121214] border border-[#222226] space-y-1"
+                    onClick={() => onSelectClip?.(d.after!.id, d.after!.start)}
+                    className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] hover:border-[#3e3e44] hover:bg-[#222222] cursor-pointer transition space-y-1.5 group"
+                    title="Click to scroll timeline to this clip and highlight it"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] font-medium bg-[#c9973a]/12 text-[#c9973a] px-1.5 py-0.5 rounded">[~ MOD]</span>
-                        <span className="font-medium text-[#ffffff]">{d.after.name}</span>
-                        <span className="text-[10px] text-[#8e8e93] font-mono">
-                          ({d.after.track})
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#c49552] shrink-0" />
+                        <span className="font-medium text-[#f4f4f5] truncate">{d.after.name}</span>
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#262626] border border-[#323236] text-[#a1a1aa] font-mono shrink-0">
+                          {d.after.track}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1 text-[9px] font-mono uppercase">
+                      <div className="flex items-center gap-1 text-[10px] font-medium shrink-0">
                         {d.flags.map((flag) => (
                           <span
                             key={flag}
-                            className={`px-2 py-0.5 rounded-full ${
+                            className={`px-1.5 py-0.5 rounded capitalize border ${
                               flag === 'retimed'
-                                ? 'bg-[#8b7fc7]/12 text-[#8b7fc7]'
-                                : 'bg-[#c9973a]/12 text-[#c9973a]'
+                                ? 'bg-[#8b7fc7]/10 text-[#beb5eb] border-[#8b7fc7]/25'
+                                : 'bg-[#c49552]/10 text-[#dec08f] border-[#c49552]/25'
                             }`}
                           >
                             {flag}
@@ -195,15 +193,15 @@ export function DiffViewer({ baseTimeline, variationTimeline }: DiffViewerProps)
                       </div>
                     </div>
 
-                    <div className="text-[10px] text-[#8e8e93] font-mono pl-4 space-y-0.5">
+                    <div className="text-[10px] text-[#a1a1aa] space-y-0.5 pl-0.5">
                       {d.flags.includes('moved') && (
-                        <div>&bull; Position: {d.before.start.toFixed(1)}s &rarr; {d.after.start.toFixed(1)}s {d.before.track !== d.after.track ? `(Track: ${d.before.track} → ${d.after.track})` : ''}</div>
+                        <div>Position: <span className="font-mono tabular-nums text-[#d4d4d8]">{d.before.start.toFixed(1)}s &rarr; {d.after.start.toFixed(1)}s</span> {d.before.track !== d.after.track ? `(${d.before.track} → ${d.after.track})` : ''}</div>
                       )}
                       {d.flags.includes('trimmed') && (
-                        <div>&bull; Duration: {d.before.dur.toFixed(1)}s &rarr; {d.after.dur.toFixed(1)}s (Source in/out: [{d.after.sourceIn.toFixed(1)}s - {d.after.sourceOut.toFixed(1)}s])</div>
+                        <div>Duration: <span className="font-mono tabular-nums text-[#d4d4d8]">{d.before.dur.toFixed(1)}s &rarr; {d.after.dur.toFixed(1)}s</span> <span className="text-[#71717a] font-mono tabular-nums">[{d.after.sourceIn.toFixed(1)}s–{d.after.sourceOut.toFixed(1)}s]</span></div>
                       )}
                       {d.flags.includes('retimed') && (
-                        <div>&bull; Speed: {d.before.speed}x &rarr; {d.after.speed}x</div>
+                        <div>Speed: <span className="font-mono tabular-nums text-[#d4d4d8]">{d.before.speed}x &rarr; {d.after.speed}x</span></div>
                       )}
                     </div>
                   </div>
@@ -213,29 +211,19 @@ export function DiffViewer({ baseTimeline, variationTimeline }: DiffViewerProps)
               return null;
             })}
 
-          {addedCount === 0 && removedCount === 0 && modifiedCount === 0 && (
-            <div className="text-center py-4 text-[#8e8e93] text-[11px] italic">
+          {totalChanges === 0 && (
+            <div className="text-center py-4 text-[#71717a] text-[11px]">
               No differences between base snapshot and variation.
             </div>
           )}
         </div>
       )}
 
-      {/* Mode 2: Ghost Timeline */}
-      {viewMode === 'ghost' && (
-        <div className="space-y-2">
-          <GhostTimelineView
-            baseTimeline={baseTimeline}
-            variationTimeline={variationTimeline}
-          />
-        </div>
-      )}
-
-      {/* Mode 3: Git Text Diff */}
+      {/* Mode 2: Git Text Diff */}
       {viewMode === 'git' && (
-        <div className="bg-[#000000] border border-[#222226] rounded-xl p-3 font-mono text-[11px] overflow-x-auto max-h-56">
+        <div className="bg-[#121212] border border-[#262626] rounded-lg p-2.5 font-mono text-[11px] overflow-x-auto max-h-60">
           {gitText ? (
-            <pre className="text-[#ffffff] whitespace-pre leading-relaxed">
+            <pre className="text-[#d4d4d8] whitespace-pre leading-relaxed">
               {gitText.split('\n').map((line, i) => {
                 const isHeader = line.startsWith('@@');
                 const isMinus = line.startsWith('-');
@@ -246,12 +234,12 @@ export function DiffViewer({ baseTimeline, variationTimeline }: DiffViewerProps)
                     key={i}
                     className={
                       isHeader
-                        ? 'text-[#5b8def] font-bold py-0.5'
+                        ? 'text-[#93b4f5] font-medium py-0.5'
                         : isMinus
-                        ? 'text-[#c9605f] bg-[#c9605f]/12 -mx-1 px-1'
+                        ? 'text-[#dfa2a6] bg-[#b85c62]/10 -mx-1 px-1 rounded-sm'
                         : isPlus
-                        ? 'text-[#4aa56b] bg-[#4aa56b]/12 -mx-1 px-1'
-                        : 'text-[#8e8e93]'
+                        ? 'text-[#86cfb0] bg-[#4b9b74]/10 -mx-1 px-1 rounded-sm'
+                        : 'text-[#8e8e8e]'
                     }
                   >
                     {line}
@@ -260,7 +248,7 @@ export function DiffViewer({ baseTimeline, variationTimeline }: DiffViewerProps)
               })}
             </pre>
           ) : (
-            <div className="text-[#8e8e93] text-center py-2 italic">
+            <div className="text-[#71717a] text-center py-2">
               Empty diff (no changes)
             </div>
           )}

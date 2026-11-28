@@ -1,20 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Header } from '@/components/Header';
+import { EditorTopBar } from '@/components/EditorTopBar';
+import { EditorWorkspacePanel } from '@/components/EditorWorkspacePanel';
 import { TimelineView } from '@/components/TimelineView';
 import { PlayerView } from '@/components/PlayerView';
-import { Dropzone } from '@/components/Dropzone';
-import { DiffViewer } from '@/components/DiffViewer';
-import { SnapshotHistoryPanel } from '@/components/SnapshotHistoryPanel';
 import { useProject } from '@/lib/sync';
 import { Clip, MediaItem, Snapshot, Timeline } from '@/lib/types';
 import { buildTimeline } from '@/lib/buildTimeline';
 import { diffTimelines } from '@/lib/diff';
 import { hasTrackOverlaps, preventOverlaps } from '@/lib/vc';
-import { Upload, Plus, ExternalLink, X, FileSearch, GitMerge, AlertTriangle, Copy } from 'lucide-react';
+import { X, Upload } from 'lucide-react';
 
 export default function LeadEditorPage() {
   const params = useParams();
@@ -27,14 +25,56 @@ export default function LeadEditorPage() {
   const [snapshotAuthor, setSnapshotAuthor] = useState('Alex (Lead)');
   const [isCreatingSnapshot, setIsCreatingSnapshot] = useState(false);
 
-  // Playhead scrubber time shared between player and timeline
-  const [playerTime, setPlayerTime] = useState<number>(0);
+  // Collapsible left workspace panel state
+  const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState(true);
 
-  // Selected review for diff view
+  // Playhead scrubber time & playback state shared between player and timeline
+  const [playerTime, setPlayerTime] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isVideoMuted, setIsVideoMuted] = useState<boolean>(true);
+
+  // Selected review for diff view in right panel
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
-  const [requestChangeNote, setRequestChangeNote] = useState('');
-  const [activeReviewAction, setActiveReviewAction] = useState<string | null>(null);
-  const [showDraftDiff, setShowDraftDiff] = useState(false);
+
+  // Compare mode state
+  const [selectedHistorySnapshotId, setSelectedHistorySnapshotId] = useState<string | null>(null);
+  const [historyCompareSnapshot, setHistoryCompareSnapshot] = useState<Snapshot | null>(null);
+  const [highlightClipId, setHighlightClipId] = useState<string | null>(null);
+
+  // Timeline resizer state (default 280px)
+  const [timelineHeight, setTimelineHeight] = useState<number>(280);
+  const [isResizingTimeline, setIsResizingTimeline] = useState<boolean>(false);
+  const startResizeYRef = useRef<number>(0);
+  const startHeightRef = useRef<number>(280);
+
+  // Timeline resizer drag event listeners
+  const handleStartResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingTimeline(true);
+    startResizeYRef.current = e.clientY;
+    startHeightRef.current = timelineHeight;
+  };
+
+  useEffect(() => {
+    if (!isResizingTimeline) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const deltaY = e.clientY - startResizeYRef.current;
+      const newHeight = Math.max(160, Math.min(520, startHeightRef.current - deltaY));
+      setTimelineHeight(newHeight);
+    };
+
+    const handleMouseUp = () => {
+      setIsResizingTimeline(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizingTimeline]);
 
   const latestSnapshot = project && project.snapshots.length > 0
     ? project.snapshots[project.snapshots.length - 1]
@@ -107,31 +147,17 @@ export default function LeadEditorPage() {
 
     setSnapshotMsg('');
     setIsCreatingSnapshot(false);
-    setShowDraftDiff(false);
   }, [snapshotMsg, snapshotAuthor, setProject, activeTimeline]);
 
-  // Handler to discard uncommitted working draft edits
-  const handleDiscardDraft = useCallback(() => {
-    if (!confirm('Discard all uncommitted draft edits and revert to the latest saved Snapshot?')) return;
-    setProject((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        masterDraft: null,
-      };
-    });
-    setShowDraftDiff(false);
-  }, [setProject]);
+  // Handler to create a formal new Snapshot
+  const handleCreateSnapshotSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const msg = snapshotMsg.trim();
+    if (!msg) return;
+    handlePublishDraft(msg);
+  };
 
-  // Auto-build timeline from uploaded media items (videos on V1, audio on A1)
-  const handleAutoBuildTimeline = useCallback((items: MediaItem[]) => {
-    const mediaToBuild = items && items.length > 0 ? items : (project?.media || []);
-    const generatedTimeline = buildTimeline(mediaToBuild);
-    handleUpdateActiveTimeline(generatedTimeline);
-    setPlayerTime(0);
-  }, [handleUpdateActiveTimeline, project?.media]);
-
-  // Directly add a single media item with its full duration to the timeline (no duration prompt)
+  // Directly add a single media item with its full duration to the timeline
   const handleAddMediaToTimeline = useCallback((item: MediaItem) => {
     const isAudio =
       item.name.toLowerCase().endsWith('.mp3') ||
@@ -146,7 +172,6 @@ export default function LeadEditorPage() {
       ? Math.max(...trackClips.map((c) => c.start + c.dur))
       : 0;
 
-    // Check if playerTime falls inside an existing clip on this track
     let startPos = parseFloat(endOfTrack.toFixed(2));
     if (playerTime > 0) {
       const isInside = trackClips.some((c) => playerTime >= c.start && playerTime < c.start + c.dur);
@@ -181,53 +206,13 @@ export default function LeadEditorPage() {
     }
   }, [activeTimeline, handleUpdateActiveTimeline]);
 
-  // If media items already exist in the project but the timeline is empty (e.g. from an earlier upload or page reload),
-  // auto-build the timeline once so the clips immediately show up on screen!
+  // If media items already exist in the project but the timeline is empty, auto-build
   useEffect(() => {
     if (project && project.media.length > 0 && activeTimeline.clips.length === 0) {
       const generatedTimeline = buildTimeline(project.media);
       handleUpdateActiveTimeline(generatedTimeline);
     }
   }, [project, activeTimeline.clips.length, handleUpdateActiveTimeline]);
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#000000] flex items-center justify-center text-[#8e8e93]">
-        <div className="flex items-center space-x-2">
-          <div className="w-4 h-4 border-2 border-[#5b8def] border-t-transparent rounded-full animate-spin"></div>
-          <span>Loading project...</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (!project) {
-    return (
-      <div className="min-h-screen bg-[#000000] text-[#ffffff]">
-        <Header role="Lead editor" />
-        <main className="max-w-2xl mx-auto px-4 py-16 text-center space-y-4">
-          <h2 className="text-xl font-bold text-white">Project Not Found</h2>
-          <p className="text-sm text-[#8e8e93]">
-            Could not find a project with ID &quot;{projectId}&quot; in local storage.
-          </p>
-          <Link
-            href="/"
-            className="inline-block px-4 py-2 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] rounded-full text-sm font-semibold transition"
-          >
-            &larr; Return to Home
-          </Link>
-        </main>
-      </div>
-    );
-  }
-
-  // Handler to create a formal new Snapshot (git commit)
-  const handleCreateSnapshot = (e: React.FormEvent) => {
-    e.preventDefault();
-    const msg = snapshotMsg.trim();
-    if (!msg) return;
-    handlePublishDraft(msg);
-  };
 
   // Handler to add media items to project AND auto-sequence them onto the timeline
   const handleMediaAdded = (newItems: MediaItem[]) => {
@@ -244,7 +229,7 @@ export default function LeadEditorPage() {
             {
               id: `snap_${Date.now()}`,
               parentId: null,
-              author: snapshotAuthor || 'Lead Editor',
+              author: snapshotAuthor || 'Alex (Lead)',
               message: 'Initial cut from media import',
               createdAt: new Date().toISOString(),
               timeline: generatedTimeline,
@@ -254,7 +239,6 @@ export default function LeadEditorPage() {
         };
       }
 
-      // If snapshots already exist, save into working draft so Lead can preview and publish!
       return {
         ...prev,
         media: allMedia,
@@ -266,12 +250,15 @@ export default function LeadEditorPage() {
 
   // Handler to Combine / Merge Variation
   const handleCombineVariation = (reviewId: string) => {
+    if (!project) return;
     const review = project.reviews.find((r) => r.id === reviewId);
     if (!review) return;
 
-    // Check if Main has moved forward since review was based (Merge Clash)
     if (latestSnapshot && review.baseSnapshotId !== latestSnapshot.id) {
-      alert('Clash detected! Main has advanced past this review base snapshot. Collaborator must rebase before combining.');
+      return;
+    }
+
+    if (hasDraftChanges) {
       return;
     }
 
@@ -281,7 +268,7 @@ export default function LeadEditorPage() {
     const mergeSnapshot: Snapshot = {
       id: `snap_merge_${Date.now()}`,
       parentId: latestSnapshot ? latestSnapshot.id : null,
-      author: `${project.name} Lead`,
+      author: 'Alex (Lead)',
       message: `Combined variation: "${variation.name}" (${review.message})`,
       createdAt: new Date().toISOString(),
       timeline: JSON.parse(JSON.stringify(variation.timeline)),
@@ -300,17 +287,15 @@ export default function LeadEditorPage() {
       snapshots: [...project.snapshots, mergeSnapshot],
       reviews: updatedReviews,
       variations: updatedVariations,
-      masterDraft: null, // Merged timeline is now the official HEAD snapshot
+      masterDraft: null,
     });
 
     setSelectedReviewId(null);
   };
 
   // Handler to Request Changes on Review
-  const handleRequestChanges = (reviewId: string) => {
-    const note = requestChangeNote.trim();
-    if (!note) return;
-
+  const handleRequestChanges = (reviewId: string, note: string) => {
+    if (!project) return;
     const review = project.reviews.find((r) => r.id === reviewId);
     if (!review) return;
 
@@ -327,467 +312,265 @@ export default function LeadEditorPage() {
       reviews: updatedReviews,
       variations: updatedVariations,
     });
-
-    setRequestChangeNote('');
-    setActiveReviewAction(null);
   };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-[#000000] text-[#ffffff]">
-      <Header projectId={project.id} projectName={project.name} role="Lead editor" />
+  // Check if a review is open/selected
+  const selectedReview = selectedReviewId
+    ? project?.reviews.find((r) => r.id === selectedReviewId) || null
+    : null;
+  const reviewVariation = selectedReview
+    ? project?.variations.find((v) => v.id === selectedReview.variationId)
+    : null;
+  const reviewBaseSnap = selectedReview
+    ? project?.snapshots.find((s) => s.id === selectedReview.baseSnapshotId)
+    : null;
 
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 py-6 sm:px-6 space-y-6">
-        {/* Top Control Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#121214] border border-[#222226] rounded-2xl p-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold text-[#ffffff]">{project.name}</h1>
-              <span className="text-xs bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2.5 py-0.5 rounded-full font-mono">
-                Lead
-              </span>
-            </div>
-            <p className="text-xs text-[#8e8e93] mt-1 flex items-center gap-1.5">
-              <span>Active Snapshot: <strong className="text-[#ffffff]">{latestSnapshot?.message || 'No snapshot'}</strong></span>
-              {latestSnapshot && (
-                <button
-                  type="button"
-                  onClick={() => navigator.clipboard?.writeText(latestSnapshot.id)}
-                  title={`Snapshot ID: ${latestSnapshot.id} (Click to copy)`}
-                  className="p-1 text-[#8e8e93] hover:text-[#ffffff] transition rounded"
-                >
-                  <Copy className="w-3 h-3" />
-                </button>
-              )}
-            </p>
-          </div>
+  // Check if a history snapshot is selected
+  const selectedHistorySnapshot = selectedHistorySnapshotId
+    ? project?.snapshots.find((s) => s.id === selectedHistorySnapshotId) || null
+    : null;
 
-          <div className="flex items-center flex-wrap gap-2">
-            {hasDraftChanges ? (
-              <button
-                type="button"
-                onClick={() => handlePublishDraft()}
-                className="px-3.5 py-1.5 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] text-xs font-semibold rounded-full transition flex items-center gap-1.5"
-                title="Publish your current working draft as a snapshot"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Create Snapshot</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsCreatingSnapshot(!isCreatingSnapshot)}
-                className="px-3.5 py-1.5 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] text-xs font-semibold rounded-full transition flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Snapshot</span>
-              </button>
-            )}
+  // Compare mode turns on when a snapshot is selected in History or a review request is open
+  const isCompareMode = Boolean(selectedHistorySnapshot || (selectedReview && reviewVariation));
 
-            <Link
-              href={`/join/${project.id}${project.variations.length === 0 ? '?new=1' : ''}`}
-              target="_blank"
-              className="px-3.5 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#8e8e93] hover:text-[#ffffff] text-xs font-medium rounded-full transition border border-[#222226] flex items-center gap-1.5"
-              title="Open Collaborator view in a new tab to create or edit variations"
-            >
-              <span>Open Collaborator in New Tab</span>
-              <ExternalLink className="w-3 h-3 text-[#8e8e93]" />
-            </Link>
-          </div>
+  // Determine display timeline, compareBaseTimeline, editable flag, and timeline title
+  let displayTimeline = activeTimeline;
+  let compareBaseTimeline: Timeline | null = null;
+  let isTimelineEditable = true;
+  let timelineTitle = 'Active Cut';
+
+  if (selectedHistorySnapshot) {
+    displayTimeline = selectedHistorySnapshot.timeline;
+    compareBaseTimeline = historyCompareSnapshot ? historyCompareSnapshot.timeline : { clips: [] };
+    isTimelineEditable = false;
+    timelineTitle = `Snapshot: ${selectedHistorySnapshot.message}`;
+  } else if (selectedReview && reviewVariation) {
+    displayTimeline = reviewVariation.timeline;
+    compareBaseTimeline = (reviewBaseSnap && reviewBaseSnap.timeline.clips.length > 0)
+      ? reviewBaseSnap.timeline
+      : (activeTimeline.clips.length > 0 ? activeTimeline : latestSnapshot?.timeline || { clips: [] });
+    isTimelineEditable = false;
+    timelineTitle = `Review: ${reviewVariation.name}`;
+  }
+
+  const handleExitCompare = useCallback(() => {
+    setSelectedHistorySnapshotId(null);
+    setHistoryCompareSnapshot(null);
+    setSelectedReviewId(null);
+    setHighlightClipId(null);
+  }, []);
+
+  const handleSelectClipFromDiff = useCallback((clipId: string, time: number) => {
+    setHighlightClipId(clipId);
+    setPlayerTime(time);
+  }, []);
+
+  const handleSelectSnapshot = useCallback((selectedSnap: Snapshot | null, compareWithSnap: Snapshot | null) => {
+    setSelectedHistorySnapshotId(selectedSnap ? selectedSnap.id : null);
+    setHistoryCompareSnapshot(compareWithSnap);
+    if (selectedSnap) {
+      setSelectedReviewId(null);
+    }
+    setHighlightClipId(null);
+  }, []);
+
+  if (isLoading) {
+    return (
+      <div className="h-screen w-screen bg-[#121212] flex items-center justify-center text-[#8e8e8e]">
+        <div className="flex items-center space-x-2">
+          <div className="w-4 h-4 border-2 border-[#ffffff] border-t-transparent rounded-full animate-spin"></div>
+          <span>Loading project...</span>
         </div>
+      </div>
+    );
+  }
 
-        {/* Create Snapshot Drawer / Panel */}
-        {isCreatingSnapshot && (
-          <form
-            onSubmit={handleCreateSnapshot}
-            className="p-4 bg-[#121214] border border-[#222226] rounded-2xl space-y-3 text-xs"
+  if (!project) {
+    return (
+      <div className="h-screen w-screen bg-[#121212] text-[#f4f4f4] flex flex-col items-center justify-center space-y-4">
+        <h2 className="text-xl font-bold text-white">Project Not Found</h2>
+        <p className="text-sm text-[#8e8e8e]">
+          Could not find a project with ID &quot;{projectId}&quot; in local storage.
+        </p>
+        <Link
+          href="/"
+          className="inline-block px-4 py-2 bg-[#ffffff] hover:bg-[#e2e2e2] text-[#000000] rounded-full text-sm font-semibold transition shadow-sm"
+        >
+          &larr; Return to Home
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#181818] text-[#f4f4f4] select-none">
+      {/* Top bar (48px) */}
+      <EditorTopBar
+        projectId={project.id}
+        projectName={project.name}
+        role="Lead"
+        currentSnapshotName={latestSnapshot?.message || 'Initial cut'}
+        currentSnapshotId={latestSnapshot?.id}
+        hasDraftChanges={hasDraftChanges}
+        draftDiffSummary={draftDiff ? { added: draftDiff.addedCount, modified: draftDiff.modifiedCount, removed: draftDiff.removedCount } : null}
+        isLeftSidebarOpen={isLeftSidebarOpen}
+        onToggleLeftSidebar={() => setIsLeftSidebarOpen((prev) => !prev)}
+        onSaveSnapshot={() => {
+          if (hasDraftChanges) {
+            handlePublishDraft();
+          } else {
+            setIsCreatingSnapshot(true);
+          }
+        }}
+      />
+
+      {/* Main Workspace: Left Icon Rail + Resizable Content Panel | Center Flex (Player & Timeline) */}
+      <div className="flex-1 flex overflow-hidden min-h-0 w-full">
+        {/* Left Icon Rail & Resizable Content Panel */}
+        <EditorWorkspacePanel
+          role="Lead"
+          project={project}
+          mediaItems={project.media}
+          snapshots={project.snapshots}
+          onMediaAdded={handleMediaAdded}
+          onAddMediaToTimeline={handleAddMediaToTimeline}
+          selectedSnapshotId={selectedHistorySnapshotId}
+          onSelectSnapshot={handleSelectSnapshot}
+          selectedReviewId={selectedReviewId}
+          onSelectReviewId={(id) => {
+            setSelectedReviewId(id);
+            if (id) {
+              setSelectedHistorySnapshotId(null);
+              setHistoryCompareSnapshot(null);
+            }
+            setHighlightClipId(null);
+          }}
+          onCombineVariation={handleCombineVariation}
+          onRequestChanges={handleRequestChanges}
+          onSaveSnapshot={() => handlePublishDraft()}
+          onSelectClip={handleSelectClipFromDiff}
+          isOpen={isLeftSidebarOpen}
+          onToggleOpen={() => setIsLeftSidebarOpen((prev) => !prev)}
+          activeTimeline={activeTimeline}
+        />
+
+        {/* Center: Preview Player (16:9) + Resizable Timeline (~280px) taking all remaining width */}
+        <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-[#181818]">
+          {/* Top: Clean 16:9 video preview stage */}
+          <section className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 overflow-hidden bg-[#181818]">
+            <div className="w-full max-w-4xl h-full flex flex-col justify-center min-h-0">
+              <PlayerView
+                timeline={displayTimeline}
+                time={playerTime}
+                onTime={setPlayerTime}
+                isPlaying={isPlaying}
+                onPlayingChange={setIsPlaying}
+                isVideoMuted={isVideoMuted}
+                onVideoMutedChange={setIsVideoMuted}
+              />
+            </div>
+          </section>
+
+          {/* Draggable Row Resizer Handle */}
+          <div
+            onMouseDown={handleStartResize}
+            className={`h-1 hover:h-1.5 bg-[#282828] hover:bg-[#525252] cursor-row-resize transition-all shrink-0 select-none flex items-center justify-center group ${
+              isResizingTimeline ? 'bg-[#525252] h-1.5' : ''
+            }`}
+            title="Drag to resize timeline"
           >
-            <div className="flex items-center justify-between border-b border-[#222226] pb-2">
-              <span className="font-semibold text-[#ffffff]">New Snapshot</span>
+            <div className="w-8 h-0.5 bg-[#8e8e8e]/30 group-hover:bg-[#ffffff] rounded-full" />
+          </div>
+
+          {/* Bottom: Timeline at about 280px tall, resizable */}
+          <section
+            style={{ height: `${timelineHeight}px` }}
+            className="shrink-0 flex flex-col overflow-hidden bg-[#181818]"
+          >
+            <TimelineView
+              timeline={displayTimeline}
+              mediaList={project.media}
+              editable={isTimelineEditable}
+              onUpdateTimeline={isTimelineEditable ? handleUpdateActiveTimeline : undefined}
+              time={playerTime}
+              onTime={setPlayerTime}
+              isPlaying={isPlaying}
+              onPlayingChange={setIsPlaying}
+              isVideoMuted={isVideoMuted}
+              onVideoMutedChange={setIsVideoMuted}
+              title={timelineTitle}
+              className="border-0 rounded-none h-full"
+              compareMode={isCompareMode}
+              compareBaseTimeline={compareBaseTimeline}
+              onExitCompare={handleExitCompare}
+              highlightClipId={highlightClipId}
+            />
+          </section>
+        </main>
+      </div>
+
+      {/* Snapshot Creation Modal Dialog */}
+      {isCreatingSnapshot && (
+        <div className="fixed inset-0 bg-[#000000]/80 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateSnapshotSubmit}
+            className="bg-[#181818] border border-[#282828] rounded-2xl p-5 max-w-md w-full space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#282828] pb-3">
+              <h3 className="font-bold text-sm text-[#f4f4f4]">Save New Snapshot</h3>
               <button
                 type="button"
                 onClick={() => setIsCreatingSnapshot(false)}
-                className="text-[#8e8e93] hover:text-[#ffffff] flex items-center gap-1"
+                className="text-[#8e8e8e] hover:text-[#ffffff] transition"
               >
-                <X className="w-3.5 h-3.5" />
-                <span>Cancel</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
+            <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-[#8e8e93] mb-1">Author Name</label>
+                <label className="block text-[#8e8e8e] font-medium mb-1">Author Name</label>
                 <input
                   type="text"
                   value={snapshotAuthor}
                   onChange={(e) => setSnapshotAuthor(e.target.value)}
-                  className="w-full bg-[#000000] border border-[#222226] rounded-lg px-2.5 py-1.5 text-[#ffffff] focus:outline-none focus:border-[#5b8def]"
+                  className="w-full bg-[#121212] border border-[#282828] rounded-lg px-2.5 py-1.5 text-[#f4f4f4] focus:outline-none focus:border-[#4b4b4b]"
                   required
                 />
               </div>
+
               <div>
-                <label className="block text-[#8e8e93] mb-1">Snapshot Message / Changelog</label>
+                <label className="block text-[#8e8e8e] font-medium mb-1">Snapshot Message</label>
                 <input
                   type="text"
-                  placeholder="e.g. Cut opening drone shot to 4s and color graded"
+                  placeholder="e.g. Added intro drone cut & synchronized audio"
                   value={snapshotMsg}
                   onChange={(e) => setSnapshotMsg(e.target.value)}
-                  className="w-full bg-[#000000] border border-[#222226] rounded-lg px-2.5 py-1.5 text-[#ffffff] focus:outline-none focus:border-[#5b8def]"
+                  className="w-full bg-[#121212] border border-[#282828] rounded-lg px-2.5 py-1.5 text-[#f4f4f4] focus:outline-none focus:border-[#4b4b4b]"
                   required
+                  autoFocus
                 />
               </div>
             </div>
-            <button
-              type="submit"
-              className="px-4 py-2 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] font-semibold rounded-full transition"
-            >
-              Save Snapshot
-            </button>
+
+            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-[#282828]">
+              <button
+                type="button"
+                onClick={() => setIsCreatingSnapshot(false)}
+                className="px-3 py-1.5 text-xs text-[#8e8e8e] hover:text-[#ffffff] transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 bg-[#ffffff] hover:bg-[#e2e2e2] text-[#000000] font-semibold text-xs rounded-full transition shadow-sm"
+              >
+                Save Snapshot
+              </button>
+            </div>
           </form>
-        )}
-
-        {/* Live Preview Player View */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#ffffff] uppercase tracking-wider flex items-center gap-2">
-              <span>Preview Player</span>
-              <span className="text-[10px] bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2 py-0.5 rounded font-mono">
-                V1 Video + A1 Audio + Gaps
-              </span>
-            </h2>
-            <span className="text-xs text-[#8e8e93]">
-              Plays V1 clips, A1 audio elements, and shows black frame in gaps
-            </span>
-          </div>
-
-          <PlayerView
-            timeline={activeTimeline}
-            time={playerTime}
-            onTime={setPlayerTime}
-          />
-        </section>
-
-        {/* Master Timeline View */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#ffffff] uppercase tracking-wider flex items-center gap-2">
-              <span>Lead Master Timeline</span>
-              {hasDraftChanges ? (
-                <span className="text-[10px] bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2 py-0.5 rounded-full font-mono font-medium">
-                  Unpublished Draft
-                </span>
-              ) : (
-                <span className="text-[10px] bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2 py-0.5 rounded-full font-mono font-medium">
-                  Clean Milestone
-                </span>
-              )}
-            </h2>
-            <span className="text-xs text-[#8e8e93]">
-              Directly editable &bull; Private draft until published to Main
-            </span>
-          </div>
-
-          {/* Working Tree / Branch Status Bar */}
-          <div
-            className="rounded-2xl border border-[#222226] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs transition bg-[#121214]"
-          >
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  hasDraftChanges ? 'bg-[#c9973a]' : 'bg-[#8e8e93]'
-                }`}
-              />
-              <div>
-                {hasDraftChanges ? (
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#ffffff]">Working Draft: Unpublished Changes</span>
-                      <span className="font-mono bg-[#c9973a]/12 px-2 py-0.5 rounded-full text-[11px] text-[#c9973a]">
-                        +{draftDiff?.addedCount} added &bull; ~{draftDiff?.modifiedCount} modified &bull; -{draftDiff?.removedCount} removed
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#8e8e93]">
-                      These edits stay in your private draft. Collaborators won&apos;t be interrupted until you publish.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#ffffff]">Clean Master Cut</span>
-                      <span className="font-mono text-[#8e8e93] text-[11px]">
-                        Snapshot #{project.snapshots.length}: &ldquo;{latestSnapshot?.message || 'Initial'}&rdquo;
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#8e8e93]">
-                      Edit freely below. Edits remain private drafts until you click &ldquo;Create Snapshot&rdquo;.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {hasDraftChanges && (
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowDraftDiff(!showDraftDiff)}
-                  className="px-3 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#8e8e93] hover:text-[#ffffff] font-medium rounded-full border border-[#222226] transition"
-                >
-                  {showDraftDiff ? 'Hide Draft Diff' : 'Inspect Changes'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDiscardDraft}
-                  className="px-3 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#c9605f] hover:text-[#ffffff] font-medium rounded-full border border-[#222226] transition"
-                  title="Discard all uncommitted draft edits and revert to the latest snapshot"
-                >
-                  Discard Draft
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePublishDraft()}
-                  className="px-3.5 py-1.5 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] font-semibold rounded-full transition flex items-center gap-1.5"
-                  title="Create a new snapshot so collaborators can sync"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Create Snapshot</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Optional Draft Diff Viewer */}
-          {hasDraftChanges && showDraftDiff && latestSnapshot && project?.masterDraft && (
-            <div className="bg-[#121214] border border-[#222226] rounded-2xl p-4 space-y-2">
-              <div className="flex items-center justify-between pb-2 border-b border-[#222226]">
-                <span className="font-medium text-[#ffffff] text-xs">
-                  Diff: Latest Snapshot ({latestSnapshot.id.slice(0, 10)}) &rarr; Current Working Draft
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowDraftDiff(false)}
-                  className="text-[#8e8e93] hover:text-[#ffffff] text-xs flex items-center gap-1"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Close</span>
-                </button>
-              </div>
-              <DiffViewer
-                baseTimeline={latestSnapshot.timeline}
-                variationTimeline={project.masterDraft}
-              />
-            </div>
-          )}
-
-          <TimelineView
-            timeline={activeTimeline}
-            mediaList={project.media}
-            editable={true}
-            onUpdateTimeline={handleUpdateActiveTimeline}
-            time={playerTime}
-            onTime={setPlayerTime}
-            title="Active Assembly Cut"
-          />
-        </section>
-
-        {/* Dropzone & Media Bin */}
-        <section>
-          <Dropzone
-            mediaItems={project.media}
-            onMediaAdded={handleMediaAdded}
-            onBuildTimeline={handleAutoBuildTimeline}
-            onAddMediaToTimeline={handleAddMediaToTimeline}
-          />
-        </section>
-
-        {/* Review Requests & Variations from Collaborators */}
-        <section className="bg-[#121214] border border-[#222226] rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-[#222226]">
-            <div>
-              <h2 className="text-base font-bold text-[#ffffff] flex items-center gap-2">
-                <span>Incoming Review Requests</span>
-                <span className="text-xs bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2.5 py-0.5 rounded-full font-mono">
-                  {project.reviews.filter((r) => r.status === 'open').length} Open
-                </span>
-              </h2>
-              <p className="text-xs text-[#8e8e93]">
-                Review, inspect timeline diffs, and combine variations proposed by collaborators
-              </p>
-            </div>
-          </div>
-
-          {project.reviews.length === 0 ? (
-            <div className="text-center py-6 text-[#8e8e93] text-xs">
-              No review requests submitted yet. Open the collaborator link in another tab to submit one!
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {project.reviews.map((rev) => {
-                const variation = project.variations.find((v) => v.id === rev.variationId);
-                const baseSnap = project.snapshots.find((s) => s.id === rev.baseSnapshotId);
-                // If base snapshot had clips, compare against it; if it was empty (e.g. snap_init), compare against active Master cut
-                const effectiveBaseTimeline = (baseSnap && baseSnap.timeline.clips.length > 0)
-                  ? baseSnap.timeline
-                  : activeTimeline.clips.length > 0
-                    ? activeTimeline
-                    : latestSnapshot?.timeline || { clips: [] };
-                const isSelected = selectedReviewId === rev.id;
-                const revClash = Boolean(latestSnapshot && rev.status === 'open' && rev.baseSnapshotId !== latestSnapshot.id);
-
-                return (
-                  <div
-                    key={rev.id}
-                    className="rounded-xl border border-[#222226] p-4 transition bg-[#121214]"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-[#ffffff] text-sm">
-                            {variation?.name || 'Variation'}
-                          </span>
-                          <span
-                            className="text-[10px] font-medium uppercase px-2 py-0.5 rounded-full bg-[#1c1c20] text-[#8e8e93] border border-[#222226]"
-                          >
-                            {rev.status}
-                          </span>
-                          {revClash && (
-                            <span className="text-[10px] font-medium bg-[#c9973a]/12 text-[#c9973a] px-2.5 py-0.5 rounded-full flex items-center gap-1 font-mono">
-                              <AlertTriangle className="w-3 h-3 text-[#c9973a]" />
-                              <span>Clash Detected (Rebase Needed)</span>
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-[#8e8e93]">{rev.message}</p>
-                        <div className="text-[11px] text-[#8e8e93]">
-                          Author: <span className="text-[#ffffff]">{variation?.author || 'Collaborator'}</span> &bull;{' '}
-                          Base: <span title={`Snapshot ID: ${rev.baseSnapshotId}`} className="text-[#ffffff] font-medium">{project.snapshots.find((s) => s.id === rev.baseSnapshotId)?.message || 'Snapshot'}</span>
-                        </div>
-                        {rev.note && (
-                          <div className="mt-1 p-2 bg-[#000000] border border-[#222226] rounded text-xs text-[#8e8e93]">
-                            <strong className="text-[#ffffff]">Feedback:</strong> {rev.note}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center space-x-2 shrink-0">
-                        <Link
-                          href={`/lead/${projectId}/review/${rev.id}`}
-                          className="px-2.5 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#8e8e93] hover:text-[#ffffff] text-xs font-medium rounded border border-[#222226] transition flex items-center gap-1.5"
-                          title="Open dedicated review page with Ghost Timeline"
-                        >
-                          <FileSearch className="w-3.5 h-3.5 text-[#8e8e93]" />
-                          <span>Review Page</span>
-                          <span>&rarr;</span>
-                        </Link>
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedReviewId(isSelected ? null : rev.id)}
-                          className="px-2.5 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#8e8e93] hover:text-[#ffffff] text-xs rounded border border-[#222226] transition"
-                        >
-                          {isSelected ? 'Hide Quick Diff' : 'Quick Diff'}
-                        </button>
-
-                        {rev.status === 'open' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleCombineVariation(rev.id)}
-                              disabled={revClash}
-                              className={`px-3 py-1.5 text-xs font-medium rounded transition flex items-center gap-1.5 border border-[#222226] ${
-                                revClash
-                                    ? 'bg-transparent text-[#8e8e93]/40 border-[#222226]/40 cursor-not-allowed'
-                                    : 'bg-transparent hover:bg-[#1a1a1e] text-[#ffffff]'
-                              }`}
-                              title={revClash ? 'Clash detected. Master cut moved forward. Collaborator must sync first.' : 'Combine variation'}
-                            >
-                              <GitMerge className="w-3.5 h-3.5 text-[#8e8e93]" />
-                              <span>Combine</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setActiveReviewAction(activeReviewAction === rev.id ? null : rev.id)}
-                              className="px-3 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#c9605f] text-xs font-medium rounded border border-[#222226] transition"
-                            >
-                              Request Changes
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Request changes note input */}
-                    {activeReviewAction === rev.id && (
-                      <div className="mt-3 p-3 bg-[#000000] rounded-lg border border-[#222226] space-y-2">
-                        <label className="block text-xs text-[#8e8e93] font-medium">
-                          Notes / Changes Required for Collaborator:
-                        </label>
-                        <input
-                          type="text"
-                          value={requestChangeNote}
-                          onChange={(e) => setRequestChangeNote(e.target.value)}
-                          placeholder="e.g., Shorten clip 2 by 0.5s and move to V2..."
-                          className="w-full bg-[#121214] border border-[#222226] rounded px-2.5 py-1.5 text-xs text-[#ffffff]"
-                        />
-                        <div className="flex justify-end space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => setActiveReviewAction(null)}
-                            className="px-2.5 py-1 text-xs text-[#8e8e93] hover:text-[#ffffff]"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRequestChanges(rev.id)}
-                            className="px-3 py-1 bg-transparent hover:bg-[#1a1a1e] text-[#c9605f] border border-[#222226] text-xs font-semibold rounded"
-                          >
-                            Send Feedback
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Diff Preview when opened */}
-                    {isSelected && variation && (
-                      <div className="mt-4 pt-3 border-t border-[#222226] space-y-3">
-                        <div className="flex items-center justify-between text-xs pb-1">
-                          <span className="text-[#8e8e93] font-medium">
-                            Comparing proposed changes against:
-                          </span>
-                          <span className="text-[11px] font-mono text-[#ffffff] bg-[#1c1c20] border border-[#222226] px-2 py-0.5 rounded">
-                            {baseSnap && baseSnap.timeline.clips.length > 0
-                              ? `Base Snapshot: ${baseSnap.message} (${baseSnap.id.slice(0, 8)})`
-                              : 'Current Master Timeline (HEAD)'}
-                          </span>
-                        </div>
-                        <DiffViewer
-                          baseTimeline={effectiveBaseTimeline}
-                          variationTimeline={variation.timeline}
-                        />
-                        <div className="pt-2">
-                          <span className="text-[11px] font-semibold text-[#8e8e93] block mb-1">
-                            Variation Timeline Preview ({variation.timeline.clips.length} clips):
-                          </span>
-                          <TimelineView
-                            timeline={variation.timeline}
-                            mediaList={project.media}
-                            editable={false}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Snapshots Log (Commit History) */}
-        <SnapshotHistoryPanel
-          snapshots={project.snapshots}
-          readOnly={false}
-        />
-      </main>
+        </div>
+      )}
     </div>
   );
 }

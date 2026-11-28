@@ -9,6 +9,12 @@ export interface PlayerViewProps {
   timeline: Timeline;
   time?: number;
   onTime?: (t: number) => void;
+  isPlaying?: boolean;
+  onPlayingChange?: (playing: boolean) => void;
+  isVideoMuted?: boolean;
+  onVideoMutedChange?: (muted: boolean) => void;
+  showControls?: boolean;
+  className?: string;
 }
 
 // Colors for placeholder clips with no media
@@ -21,12 +27,40 @@ const PLACEHOLDER_COLORS = [
   'bg-cyan-900 border-cyan-500 text-cyan-200',
 ];
 
-export function PlayerView({ timeline, time: propTime, onTime }: PlayerViewProps) {
+export function PlayerView({
+  timeline,
+  time: propTime,
+  onTime,
+  isPlaying: propIsPlaying,
+  onPlayingChange,
+  isVideoMuted: propIsVideoMuted,
+  onVideoMutedChange,
+  showControls = false,
+  className,
+}: PlayerViewProps) {
   const [localTime, setLocalTime] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [isVideoMuted, setIsVideoMuted] = useState<boolean>(true); // Default muted as music sits on top
+  const [localIsPlaying, setLocalIsPlaying] = useState<boolean>(false);
+  const [localIsVideoMuted, setLocalIsVideoMuted] = useState<boolean>(true); // Default muted as music sits on top
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [currentV1Src, setCurrentV1Src] = useState<string | null>(null);
+
+  const isPlaying = propIsPlaying !== undefined ? propIsPlaying : localIsPlaying;
+  const setIsPlaying = (next: boolean) => {
+    if (onPlayingChange) {
+      onPlayingChange(next);
+    } else {
+      setLocalIsPlaying(next);
+    }
+  };
+
+  const isVideoMuted = propIsVideoMuted !== undefined ? propIsVideoMuted : localIsVideoMuted;
+  const setIsVideoMuted = (next: boolean) => {
+    if (onVideoMutedChange) {
+      onVideoMutedChange(next);
+    } else {
+      setLocalIsVideoMuted(next);
+    }
+  };
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
@@ -147,7 +181,7 @@ export function PlayerView({ timeline, time: propTime, onTime }: PlayerViewProps
 
     if (isPlaying) {
       if (video.paused) {
-        video.play().catch(() => {});
+        video.play().catch(() => { });
       }
     } else {
       if (!video.paused) {
@@ -187,7 +221,7 @@ export function PlayerView({ timeline, time: propTime, onTime }: PlayerViewProps
             audio.currentTime = targetSourceTime;
           }
           if (audio.paused) {
-            audio.play().catch(() => {});
+            audio.play().catch(() => { });
           }
         } else {
           // Pause with the video
@@ -218,13 +252,21 @@ export function PlayerView({ timeline, time: propTime, onTime }: PlayerViewProps
   // Find index for placeholder color
   const placeholderColorIndex = currentV1Clip
     ? Math.abs(currentV1Clip.name.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)) %
-      PLACEHOLDER_COLORS.length
+    PLACEHOLDER_COLORS.length
     : 0;
 
   return (
-    <div className="bg-[#121214] border border-[#222226] rounded-2xl overflow-hidden flex flex-col">
-      {/* Video Preview Frame */}
-      <div className="relative aspect-video w-full bg-[#000000] flex items-center justify-center overflow-hidden border-b border-[#222226]">
+    <div className={`flex flex-col justify-center ${showControls ? 'bg-[#181818] border border-[#282828] rounded-xl overflow-hidden' : ''} ${className || ''}`}>
+      {/* Clean 16:9 Video Preview Frame (clickable to play/pause) */}
+      <div
+        onClick={() => setIsPlaying(!isPlaying)}
+        className={`relative aspect-video w-full bg-[#000000] flex items-center justify-center overflow-hidden cursor-pointer ${
+          showControls
+            ? 'border-b border-[#282828]'
+            : 'rounded-xl border border-[#262626] shadow-[0_14px_40px_rgba(0,0,0,0.65)]'
+        }`}
+        title={isPlaying ? 'Click to pause' : 'Click to play'}
+      >
         {/* Hidden / Managed audio elements for each A1 clip */}
         {a1Clips.map((clip) => (
           <audio
@@ -243,23 +285,18 @@ export function PlayerView({ timeline, time: propTime, onTime }: PlayerViewProps
           ref={videoRef}
           playsInline
           preload="auto"
-          className={`w-full h-full object-contain ${
-            currentV1Clip && currentV1Clip.mediaId ? 'block' : 'hidden'
-          }`}
+          className={`w-full h-full object-contain ${currentV1Clip && currentV1Clip.mediaId ? 'block' : 'hidden'}`}
         />
 
         {/* Placeholder Box when clip has no mediaId */}
         {currentV1Clip && !currentV1Clip.mediaId && (
           <div
-            className="w-4/5 h-3/5 rounded-2xl border border-[#3a3a40] bg-[#1e1e24] flex flex-col items-center justify-center p-6 text-center text-[#ffffff]"
+            className="w-4/5 h-3/5 rounded-2xl border border-[#333333] bg-[#1e1e1e] flex flex-col items-center justify-center p-6 text-center text-[#f4f4f4]"
           >
-            <span className="text-[11px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#121214]/80 mb-2 text-[#8e8e93]">
-              V1 Clip
-            </span>
-            <h4 className="text-lg sm:text-xl font-bold truncate max-w-full text-[#ffffff]">
+            <h4 className="text-lg sm:text-xl font-bold truncate max-w-full text-[#f4f4f4]">
               {currentV1Clip.name}
             </h4>
-            <div className="text-xs font-mono opacity-80 mt-2 text-[#8e8e93]">
+            <div className="text-xs font-mono tabular-nums opacity-70 mt-2 text-[#8e8e8e]">
               {(currentTime - currentV1Clip.start).toFixed(1)}s / {currentV1Clip.dur.toFixed(1)}s
             </div>
           </div>
@@ -267,104 +304,76 @@ export function PlayerView({ timeline, time: propTime, onTime }: PlayerViewProps
 
         {/* Black Frame in Gaps */}
         {!currentV1Clip && (
-          <div className="flex flex-col items-center justify-center space-y-2 select-none text-[#8e8e93]">
-            <div className="w-8 h-8 rounded-full border border-[#222226] flex items-center justify-center text-xs">
-              <Square className="w-2.5 h-2.5 fill-current" />
+          <div className="flex flex-col items-center justify-center select-none text-[#525252]">
+            <div className="w-9 h-9 rounded-full border border-[#282828] bg-[#141414]/60 flex items-center justify-center">
+              <Square className="w-3 h-3 fill-current opacity-50" />
             </div>
-            <span className="text-xs font-mono uppercase tracking-widest text-[#8e8e93]">
-              Black Frame (Gap)
-            </span>
           </div>
         )}
-
-        {/* Live HUD Overlay */}
-        <div className="absolute top-3 left-3 flex items-center gap-2 pointer-events-none">
-          <span className="px-2.5 py-1 bg-[#121214]/90 rounded-full text-[11px] font-mono text-[#ffffff] border border-[#222226]">
-            {formatTimecode(currentTime)} / {formatTimecode(totalDuration)}
-          </span>
-          {currentV1Clip && (
-            <span className="px-2.5 py-1 bg-[#121214]/90 rounded-full text-[11px] font-mono border border-[#222226] flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#8e8e93] shrink-0" />
-              <span className="text-[#8e8e93] font-medium">V1:</span>
-              <span className="text-[#ffffff] font-medium truncate max-w-[160px]">{currentV1Clip.name}</span>
-            </span>
-          )}
-          {a1Clips.some((c) => currentTime >= c.start && currentTime < c.start + c.dur) && (
-            <span className="px-2.5 py-1 bg-[#121214]/90 rounded-full text-[11px] font-mono border border-[#222226] flex items-center gap-1.5">
-              <Music className="w-3 h-3 text-[#8e8e93] shrink-0" />
-              <span className="text-[#8e8e93] font-medium">A1:</span>
-              <span className="text-[#ffffff] font-medium">Playing</span>
-            </span>
-          )}
-        </div>
       </div>
 
-      {/* Playback Controls & Scrubber */}
-      <div className="p-3.5 bg-[#121214] space-y-3">
-        {/* Scrubber Bar */}
-        <div className="flex items-center space-x-3">
-          <input
-            type="range"
-            min={0}
-            max={totalDuration}
-            step={0.05}
-            value={currentTime}
-            onChange={(e) => updateTime(parseFloat(e.target.value) || 0)}
-            className="flex-1 accent-white cursor-pointer h-1.5 bg-[#222226] rounded-full appearance-none"
-          />
-          <span className="text-xs font-mono text-[#8e8e93] w-16 text-right">
-            {currentTime.toFixed(1)}s
-          </span>
-        </div>
-
-        {/* Control Buttons */}
-        <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
-          <div className="flex items-center space-x-2">
-            {/* Play / Pause button */}
-            <button
-              type="button"
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="px-4 py-1.5 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] font-semibold rounded-full text-xs transition flex items-center gap-1.5"
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-              <span>{isPlaying ? 'Pause' : 'Play'}</span>
-            </button>
-
-            {/* Stop / Return to start */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                updateTime(0);
-              }}
-              className="px-3 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#8e8e93] hover:text-[#ffffff] rounded-full text-xs transition border border-[#222226] flex items-center gap-1"
-              title="Return to start"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset</span>
-            </button>
-
-            {/* Video sound mute button */}
-            <button
-              type="button"
-              onClick={() => setIsVideoMuted(!isVideoMuted)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium transition border flex items-center gap-1.5 ${
-                isVideoMuted
-                  ? 'bg-[#1c1c20] border-[#222226] text-[#ffffff]'
-                  : 'bg-transparent border-[#222226] text-[#8e8e93] hover:bg-[#1a1a1e] hover:text-[#ffffff]'
-              }`}
-              title="Toggle video track sound (music sits on top)"
-            >
-              {isVideoMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              <span>{isVideoMuted ? 'Video Audio: Muted' : 'Video Audio: On'}</span>
-            </button>
+      {/* Optional Playback Controls (only when showControls={true}, e.g. standalone review page) */}
+      {showControls && (
+        <div className="p-3 bg-[#181818] space-y-2.5">
+          {/* Scrubber Bar */}
+          <div className="flex items-center space-x-3">
+            <input
+              type="range"
+              min={0}
+              max={totalDuration}
+              step={0.05}
+              value={currentTime}
+              onChange={(e) => updateTime(parseFloat(e.target.value) || 0)}
+              className="flex-1 accent-white cursor-pointer h-1.5 bg-[#282828] rounded-full appearance-none"
+            />
+            <span className="text-xs font-mono tabular-nums text-[#8e8e8e] w-16 text-right">
+              {currentTime.toFixed(1)}s
+            </span>
           </div>
 
-          <div className="text-[11px] text-[#8e8e93] font-mono">
-            {a1Clips.length} A1 audio clip{a1Clips.length !== 1 ? 's' : ''} &bull; {timeline.clips.length} total clip{timeline.clips.length !== 1 ? 's' : ''}
+          {/* Icon-Only Control Buttons */}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                onClick={() => setIsPlaying(!isPlaying)}
+                className="p-2 bg-[#ffffff] hover:bg-[#e2e2e2] text-[#000000] rounded-full transition flex items-center justify-center shadow-sm"
+                title={isPlaying ? 'Pause' : 'Play'}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  updateTime(0);
+                }}
+                className="p-2 bg-[#242424] hover:bg-[#2c2c2c] text-[#a1a1a1] hover:text-[#ffffff] rounded-full transition border border-[#2e2e2e] flex items-center justify-center"
+                title="Return to start"
+                aria-label="Return to start"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsVideoMuted(!isVideoMuted)}
+                className={`p-2 rounded-full transition border flex items-center justify-center ${
+                  isVideoMuted
+                    ? 'bg-[#242424] border-[#2e2e2e] text-[#a1a1a1] hover:text-[#ffffff]'
+                    : 'bg-[#ffffff] border-[#ffffff] text-[#000000]'
+                }`}
+                title={isVideoMuted ? 'Unmute video audio' : 'Mute video audio'}
+                aria-label={isVideoMuted ? 'Unmute video audio' : 'Mute video audio'}
+              >
+                {isVideoMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

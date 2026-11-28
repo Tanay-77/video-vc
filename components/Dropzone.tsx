@@ -105,7 +105,7 @@ export function Dropzone({
         <div>
           <h3 className="text-sm font-bold text-[#ffffff] flex items-center gap-2">
             <span>Clip Upload &amp; Media Bin</span>
-            <span className="text-xs bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2.5 py-0.5 rounded-full font-mono">
+            <span className="text-xs bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2.5 py-0.5 rounded-full tabular-nums">
               {mediaItems.length} item{mediaItems.length !== 1 ? 's' : ''}
             </span>
           </h3>
@@ -196,7 +196,7 @@ export function Dropzone({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center space-x-1.5 truncate">
                       <span
-                        className="text-[10px] font-bold px-1.5 py-0.5 rounded font-mono bg-[#1c1c20] text-[#8e8e93]"
+                        className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1c1c20] text-[#8e8e93]"
                       >
                         {isAudio ? 'A1 Audio' : 'V1 Video'}
                       </span>
@@ -204,12 +204,12 @@ export function Dropzone({
                         {item.name}
                       </span>
                     </div>
-                    <span className="text-xs font-mono text-[#8e8e93] shrink-0">
+                    <span className="text-xs font-mono tabular-nums text-[#8e8e93] shrink-0">
                       {item.duration.toFixed(1)}s
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-[#8e8e93] font-mono pt-1 border-t border-[#222226]">
+                  <div className="flex items-center justify-between text-[11px] text-[#8e8e93] tabular-nums pt-1 border-t border-[#222226]">
                     <div className="flex items-center gap-2">
                       <span>{formatSize(item.size)}</span>
                       <span className="text-[#555f70] text-[10px]">id: {item.id.slice(0, 8)}</span>

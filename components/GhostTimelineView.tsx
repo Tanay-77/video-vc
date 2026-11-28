@@ -12,10 +12,10 @@ interface GhostTimelineViewProps {
 }
 
 const TRACKS: { id: TrackType; label: string; desc: string; bg: string; border: string }[] = [
-  { id: 'V2', label: 'V2', desc: 'Overlay / B-Roll', bg: 'bg-[#000000]', border: 'border-[#222226]' },
-  { id: 'V1', label: 'V1', desc: 'Primary Video', bg: 'bg-[#000000]', border: 'border-[#222226]' },
-  { id: 'A1', label: 'A1', desc: 'Audio', bg: 'bg-[#000000]', border: 'border-[#222226]' },
-  { id: 'CC', label: 'CC', desc: 'Color / Captions', bg: 'bg-[#000000]', border: 'border-[#222226]' },
+  { id: 'V2', label: 'V2', desc: 'Overlay / B-Roll', bg: 'bg-[#121212]', border: 'border-[#282828]' },
+  { id: 'V1', label: 'V1', desc: 'Primary Video', bg: 'bg-[#121212]', border: 'border-[#282828]' },
+  { id: 'A1', label: 'A1', desc: 'Audio', bg: 'bg-[#121212]', border: 'border-[#282828]' },
+  { id: 'CC', label: 'CC', desc: 'Color / Captions', bg: 'bg-[#121212]', border: 'border-[#282828]' },
 ];
 
 const TRACK_HEIGHT = 58;
@@ -189,47 +189,47 @@ export function GhostTimelineView({
   };
 
   return (
-    <div className="bg-[#121214] border border-[#222226] rounded-2xl overflow-hidden">
+    <div className="bg-[#181818] border border-[#282828] rounded-xl overflow-hidden">
       {/* Ghost Timeline Top Toolbar & Legend */}
-      <div className="p-3 bg-[#121214] border-b border-[#222226] flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="p-3 bg-[#181818] border-b border-[#282828] flex flex-wrap items-center justify-between gap-3 text-xs">
         {/* Legend */}
         <div className="flex flex-wrap items-center gap-3 text-[11px]">
-          <span className="text-[#8e8e93] font-semibold uppercase tracking-wider text-[10px]">
-            Ghost Visualizer:
+          <span className="text-[#71717a] font-medium uppercase tracking-wider text-[10px]">
+            Ghost Visualizer
           </span>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#4aa56b]/20 border border-[#4aa56b]/60"></span>
-            <span className="text-[#4aa56b] font-medium">+ Added Clip</span>
+            <span className="w-2 h-2 rounded-full bg-[#4b9b74]"></span>
+            <span className="text-[#d4d4d8] font-medium">Added</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#c9605f]/15 border border-dashed border-[#c9605f]/60"></span>
-            <span className="text-[#c9605f] font-medium">- Removed Clip</span>
+            <span className="w-2 h-2 rounded-full bg-[#b85c62]"></span>
+            <span className="text-[#d4d4d8] font-medium">Removed</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#c9973a]/20 border border-[#c9973a]/60"></span>
-            <span className="text-[#c9973a] font-medium">~ Modified Cut</span>
+            <span className="w-2 h-2 rounded-full bg-[#c49552]"></span>
+            <span className="text-[#d4d4d8] font-medium">Changed</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#1e2330] border border-[#2e374d]"></span>
+            <span className="w-2 h-2 rounded-full bg-[#52525b]"></span>
             <span className="text-[#8e8e93]">Unchanged</span>
           </div>
         </div>
 
         {/* Zoom Controls */}
-        <div className="flex items-center space-x-1.5 bg-[#1c1c20] border border-[#222226] rounded-full p-0.5">
+        <div className="flex items-center space-x-1.5 bg-[#242424] border border-[#282828] rounded-full p-0.5">
           <button
             type="button"
             onClick={() => setPxPerSec((prev) => Math.max(20, prev - 10))}
-            className="px-2 py-0.5 text-xs text-[#8e8e93] hover:text-[#ffffff] rounded-full hover:bg-[#222226]"
+            className="px-2 py-0.5 text-xs text-[#8e8e93] hover:text-[#ffffff] rounded-full hover:bg-[#2e2e2e]"
             title="Zoom out"
           >
             &minus;
           </button>
-          <span className="font-mono text-[11px] text-[#8e8e93] px-1">{pxPerSec}px/s</span>
+          <span className="tabular-nums text-[11px] text-[#8e8e93] px-1">{pxPerSec}px/s</span>
           <button
             type="button"
             onClick={() => setPxPerSec((prev) => Math.min(90, prev + 10))}
-            className="px-2 py-0.5 text-xs text-[#8e8e93] hover:text-[#ffffff] rounded-full hover:bg-[#222226]"
+            className="px-2 py-0.5 text-xs text-[#8e8e93] hover:text-[#ffffff] rounded-full hover:bg-[#2e2e2e]"
             title="Zoom in"
           >
             &#43;
@@ -241,13 +241,13 @@ export function GhostTimelineView({
       <div
         ref={scrollContainerRef}
         onClick={handleRulerClick}
-        className="overflow-x-auto relative select-none cursor-pointer"
+        className="overflow-x-auto relative select-none cursor-pointer bg-[#121212]"
         style={{ minHeight: '280px' }}
       >
         <div style={{ width: `${timelineWidth + 90}px` }} className="relative pb-4">
           {/* Time Ruler */}
-          <div className="h-7 bg-[#000000] border-b border-[#222226] flex items-center relative text-[10px] font-mono text-[#8e8e93]">
-            <div className="sticky left-0 z-40 shrink-0 w-20 h-full bg-[#121214] border-r border-[#222226] flex items-center px-2 text-[10px] text-[#8e8e93] uppercase font-semibold shadow-[2px_0_6px_rgba(0,0,0,0.5)]">
+          <div className="h-7 bg-[#121212] border-b border-[#282828] flex items-center relative text-[10px] font-mono tabular-nums text-[#8e8e93]">
+            <div className="sticky left-0 z-40 shrink-0 w-20 h-full bg-[#181818] border-r border-[#282828] flex items-center px-2 text-[10px] text-[#8e8e93] uppercase font-medium shadow-[2px_0_6px_rgba(0,0,0,0.5)]">
               Time (s)
             </div>
             {rulerTicks.map((tick) => (
@@ -258,9 +258,8 @@ export function GhostTimelineView({
               >
                 <span className="px-1">{tick.label}</span>
                 <span
-                  className={`w-px ${
-                    tick.isMajor ? 'h-3 bg-[#3a3a40]' : 'h-1.5 bg-[#222226]'
-                  }`}
+                  className={`w-px ${tick.isMajor ? 'h-3 bg-[#3a3a40]' : 'h-1.5 bg-[#222226]'
+                    }`}
                 ></span>
               </div>
             ))}
@@ -286,7 +285,7 @@ export function GhostTimelineView({
                 <div key={track.id} className="flex items-center relative group">
                   {/* Track Header Label */}
                   <div
-                    className={`w-20 shrink-0 h-[58px] bg-[#121214] border-r border-y border-[#222226] flex flex-col justify-center px-2 z-40 sticky left-0 shadow-[2px_0_6px_rgba(0,0,0,0.5)]`}
+                    className={`w-20 shrink-0 h-[58px] bg-[#181818] border-r border-y border-[#282828] flex flex-col justify-center px-2 z-40 sticky left-0 shadow-[2px_0_6px_rgba(0,0,0,0.5)]`}
                   >
                     <span className="font-bold text-xs text-[#ffffff] tracking-wide">{track.label}</span>
                     <span className="text-[9px] text-[#8e8e93] truncate">{track.desc}</span>
@@ -294,14 +293,14 @@ export function GhostTimelineView({
 
                   {/* Track Lane Content */}
                   <div
-                    className={`flex-1 h-[58px] bg-[#000000] border-y border-[#222226] relative overflow-hidden`}
+                    className={`flex-1 h-[58px] bg-[#121212] border-y border-[#282828] relative overflow-hidden`}
                     style={{ width: `${timelineWidth}px` }}
                   >
                     {/* Background grid lines */}
                     {rulerTicks.map((tick) => (
                       <div
                         key={`grid-${track.id}-${tick.time}`}
-                        className="absolute top-0 bottom-0 w-px bg-[#222226]/40 pointer-events-none"
+                        className="absolute top-0 bottom-0 w-px bg-[#282828]/50 pointer-events-none"
                         style={{ left: `${tick.time * pxPerSec}px` }}
                       ></div>
                     ))}
@@ -315,25 +314,25 @@ export function GhostTimelineView({
                       let styleClasses = '';
                       if (block.type === 'unchanged') {
                         styleClasses =
-                          'bg-[#1e2330] border border-[#2e374d] text-[#ffffff]';
+                          'bg-[#1e1e1e] border border-[#2e2e2e] text-[#e4e4e7]';
                       } else if (block.type === 'added') {
                         styleClasses =
-                          'bg-[#4aa56b]/20 border border-[#4aa56b]/50 text-[#ffffff] font-semibold';
+                          'bg-[#4b9b74]/12 border border-[#4b9b74]/55 text-[#f4f4f5] font-medium';
                       } else if (block.type === 'removed') {
                         styleClasses =
-                          'bg-[#c9605f]/15 border border-dashed border-[#c9605f]/50 text-[#c9605f]';
+                          'bg-[#b85c62]/12 border border-dashed border-[#b85c62]/55 text-[#dfa2a6]';
                       } else if (block.type === 'modified-active') {
                         styleClasses =
-                          'bg-[#c9973a]/20 border border-[#c9973a]/50 text-[#ffffff] font-semibold';
+                          'bg-[#c49552]/12 border border-[#c49552]/55 text-[#f4f4f5] font-medium';
                       } else if (block.type === 'trimmed-tail') {
                         styleClasses =
-                          'bg-[#c9605f]/15 border border-dashed border-[#c9605f]/50 text-[#c9605f]';
+                          'bg-[#b85c62]/10 border border-dashed border-[#b85c62]/45 text-[#dfa2a6]';
                       } else if (block.type === 'trimmed-head') {
                         styleClasses =
-                          'bg-[#c9605f]/15 border border-dashed border-[#c9605f]/50 text-[#c9605f]';
+                          'bg-[#b85c62]/10 border border-dashed border-[#b85c62]/45 text-[#dfa2a6]';
                       } else if (block.type === 'moved-prev') {
                         styleClasses =
-                          'bg-[#222226]/60 border border-dashed border-[#3a3a40] text-[#8e8e93]';
+                          'bg-[#181818]/70 border border-dashed border-[#c49552]/45 text-[#dec08f]';
                       }
 
                       return (
@@ -348,19 +347,18 @@ export function GhostTimelineView({
                         >
                           <div className="flex items-center gap-1.5 truncate">
                             {block.badge && (
-                              <span className="text-[9px] font-mono px-1 py-0.2 rounded uppercase font-bold bg-[#000000]/60 text-[#8e8e93] shrink-0">
+                              <span className="text-[9px] px-1 py-0.2 rounded uppercase font-bold bg-[#000000]/60 text-[#8e8e93] shrink-0">
                                 {block.badge}
                               </span>
                             )}
                             <span
-                              className={`truncate font-medium text-[11px] ${
-                                block.type === 'removed' ? 'line-through text-[#c9605f]' : ''
-                              }`}
+                              className={`truncate font-medium text-[11px] ${block.type === 'removed' ? 'line-through text-[#c9605f]' : ''
+                                }`}
                             >
                               {block.name}
                             </span>
                           </div>
-                          <div className="text-[9px] opacity-80 font-mono truncate text-[#8e8e93]">
+                          <div className="text-[9px] opacity-80 font-mono tabular-nums truncate text-[#8e8e93]">
                             {block.start.toFixed(1)}s &ndash; {(block.start + block.dur).toFixed(1)}s ({block.dur.toFixed(1)}s)
                           </div>
                         </div>

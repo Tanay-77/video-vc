@@ -80,7 +80,7 @@ export function SnapshotHistoryPanel({
           <h2 className="text-base font-bold text-[#ffffff] flex items-center gap-2">
             <History className="w-4 h-4 text-[#8e8e93]" />
             <span>Snapshots History</span>
-            <span className="text-xs bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2.5 py-0.5 rounded-full font-mono">
+            <span className="text-xs bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2.5 py-0.5 rounded-full tabular-nums font-medium">
               {snapshots.length}
             </span>
           </h2>
@@ -88,7 +88,7 @@ export function SnapshotHistoryPanel({
             Click any snapshot row to inspect its diff against the previous version or compare with other checkpoints.
           </p>
         </div>
-        <span className="text-xs text-[#8e8e93] font-mono hidden sm:inline-block">
+        <span className="text-xs text-[#8e8e93] hidden sm:inline-block">
           {readOnly ? 'Read-only log' : 'Immutable Checkpoints'}
         </span>
       </div>
@@ -127,14 +127,14 @@ export function SnapshotHistoryPanel({
 
                     {/* Latest Badge */}
                     {isLatest && (
-                      <span className="text-[10px] bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2 py-0.5 rounded-full font-mono font-medium">
+                      <span className="text-[10px] bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2 py-0.5 rounded-full font-medium">
                         Latest
                       </span>
                     )}
 
                     {/* Base Snapshot Badge for Collaborator */}
                     {isCurrentBase && (
-                      <span className="text-[10px] bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2 py-0.5 rounded-full font-mono font-medium">
+                      <span className="text-[10px] bg-[#1c1c20] text-[#8e8e93] border border-[#222226] px-2 py-0.5 rounded-full font-medium">
                         Base Snapshot
                       </span>
                     )}
@@ -144,9 +144,9 @@ export function SnapshotHistoryPanel({
                   <div className="text-[11px] text-[#8e8e93] flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span>by <strong className="text-[#ffffff]">{snap.author}</strong></span>
                     <span>&bull;</span>
-                    <span>{new Date(snap.createdAt).toLocaleTimeString()}</span>
+                    <span className="tabular-nums">{new Date(snap.createdAt).toLocaleTimeString()}</span>
                     <span>&bull;</span>
-                    <span className="font-mono text-[#8e8e93]">
+                    <span className="tabular-nums text-[#8e8e93]">
                       {snap.timeline.clips.length} clip{snap.timeline.clips.length !== 1 ? 's' : ''}
                     </span>
                     <span>&bull;</span>
@@ -157,7 +157,7 @@ export function SnapshotHistoryPanel({
                       className="inline-flex items-center gap-1 p-1 hover:text-[#ffffff] text-[#8e8e93] transition rounded"
                     >
                       {copiedId === snap.id ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-[#4aa56b] font-mono">
+                        <span className="inline-flex items-center gap-1 text-[10px] text-[#4aa56b]">
                           <Check className="w-3 h-3" />
                           <span>Copied</span>
                         </span>

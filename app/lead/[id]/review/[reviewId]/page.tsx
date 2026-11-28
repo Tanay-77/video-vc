@@ -117,7 +117,7 @@ export default function ReviewDetailsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#000000] flex items-center justify-center text-[#8e8e93]">
+      <div className="min-h-screen bg-[#121212] flex items-center justify-center text-[#8e8e8e]">
         <div className="flex items-center space-x-2">
           <div className="w-4 h-4 border-2 border-[#5b8def] border-t-transparent rounded-full animate-spin"></div>
           <span>Loading review...</span>
@@ -128,16 +128,16 @@ export default function ReviewDetailsPage() {
 
   if (!project || !review || !variation) {
     return (
-      <div className="min-h-screen bg-[#000000] text-[#ffffff] flex flex-col">
+      <div className="min-h-screen bg-[#121212] text-[#ffffff] flex flex-col">
         <Header role="Lead editor" />
         <main className="max-w-2xl mx-auto px-4 py-16 text-center space-y-4">
           <h2 className="text-xl font-bold text-[#ffffff]">Review Request Not Found</h2>
-          <p className="text-sm text-[#8e8e93]">
+          <p className="text-sm text-[#8e8e8e]">
             Could not find review &quot;{reviewId}&quot; in project &quot;{projectId}&quot;.
           </p>
           <Link
             href={`/lead/${projectId}`}
-            className="inline-block px-4 py-2 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] rounded-full text-sm font-semibold transition"
+            className="inline-block px-4 py-2 bg-[#ffffff] hover:bg-[#e2e2e6] text-[#000000] rounded-full text-sm font-semibold transition shadow-sm"
           >
             &larr; Return to Project Lead Workspace
           </Link>
@@ -147,7 +147,7 @@ export default function ReviewDetailsPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#000000] text-[#ffffff]">
+    <div className="min-h-screen flex flex-col bg-[#121212] text-[#ffffff]">
       <Header projectId={project.id} projectName={project.name} role="Lead editor" />
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 py-6 sm:px-6 space-y-6">
@@ -155,19 +155,19 @@ export default function ReviewDetailsPage() {
         <div className="flex items-center justify-between">
           <Link
             href={`/lead/${project.id}`}
-            className="inline-flex items-center text-xs font-medium text-[#8e8e93] hover:text-[#ffffff] transition gap-1.5"
+            className="inline-flex items-center text-xs font-medium text-[#8e8e8e] hover:text-[#ffffff] transition gap-1.5"
           >
             <span>&larr;</span>
             <span>Back to Lead Workspace</span>
           </Link>
 
-          <span className="text-xs text-[#8e8e93] font-mono">
+          <span className="text-xs text-[#8e8e8e]">
             Review ID: {review.id.slice(0, 10)}
           </span>
         </div>
 
         {/* Review Request Hero Header Banner */}
-        <div className="p-5 bg-[#121214] border border-[#222226] rounded-2xl space-y-3">
+        <div className="p-5 bg-[#181818] border border-[#282828] rounded-2xl space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -175,7 +175,7 @@ export default function ReviewDetailsPage() {
                   Review: {variation.name}
                 </h1>
                 <span
-                  className="text-[10px] font-medium uppercase px-2.5 py-0.5 rounded-full bg-[#1c1c20] text-[#8e8e93] border border-[#222226]"
+                  className="text-[10px] font-medium uppercase px-2.5 py-0.5 rounded-full bg-[#242424] text-[#8e8e8e] border border-[#282828]"
                 >
                   {review.status}
                 </span>
@@ -183,7 +183,7 @@ export default function ReviewDetailsPage() {
               <p className="text-sm text-[#ffffff]">
                 &ldquo;{review.message}&rdquo;
               </p>
-              <div className="text-xs text-[#8e8e93] flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="text-xs text-[#8e8e8e] flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>
                   Author: <strong className="text-[#ffffff]">{variation.author}</strong>
                 </span>
@@ -193,7 +193,7 @@ export default function ReviewDetailsPage() {
                 </span>
                 <span>&bull;</span>
                 <span>
-                  Variation Cut Length: <strong className="font-mono text-[#ffffff]">{variation.timeline.clips.length} clips</strong>
+                  Variation Cut Length: <strong className="tabular-nums text-[#ffffff]">{variation.timeline.clips.length} clips</strong>
                 </span>
               </div>
             </div>
@@ -208,8 +208,8 @@ export default function ReviewDetailsPage() {
                     disabled={hasClash}
                     className={`px-4 py-2 text-xs font-semibold rounded-full transition flex items-center gap-1.5 ${
                       hasClash
-                        ? 'bg-[#1c1c20] text-[#8e8e93]/40 border border-[#222226] cursor-not-allowed'
-                        : 'bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000]'
+                        ? 'bg-[#242424] text-[#8e8e8e]/40 border border-[#282828] cursor-not-allowed'
+                        : 'bg-[#ffffff] hover:bg-[#e2e2e6] text-[#000000] shadow-sm'
                     }`}
                     title={hasClash ? 'Merge clash detected. Main cut moved forward.' : 'Combine this cut directly into Main'}
                   >
@@ -220,7 +220,7 @@ export default function ReviewDetailsPage() {
                   <button
                     type="button"
                     onClick={() => setIsRequestingChanges(!isRequestingChanges)}
-                    className="px-3.5 py-2 bg-transparent hover:bg-[#1a1a1e] text-[#c9605f] text-xs font-medium rounded-full border border-[#222226] transition"
+                    className="px-3.5 py-2 bg-transparent hover:bg-[#181818] text-[#c9605f] text-xs font-medium rounded-full border border-[#282828] transition"
                   >
                     Request Changes
                   </button>
@@ -228,7 +228,7 @@ export default function ReviewDetailsPage() {
               )}
 
               {review.status === 'combined' && (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#1c1c20] text-[#8e8e93] border border-[#222226]">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#242424] text-[#8e8e8e] border border-[#282828]">
                   <Check className="w-3.5 h-3.5" />
                   <span>Combined</span>
                 </span>
@@ -238,7 +238,7 @@ export default function ReviewDetailsPage() {
 
           {/* Feedback note banner if changes-requested */}
           {review.note && (
-            <div className="p-3 bg-[#000000] border border-[#222226] rounded-xl text-xs text-[#8e8e93] space-y-1">
+            <div className="p-3 bg-[#121212] border border-[#282828] rounded-xl text-xs text-[#8e8e8e] space-y-1">
               <strong className="block font-semibold text-[#ffffff]">Previous Feedback to Collaborator:</strong>
               <p>{review.note}</p>
             </div>
@@ -247,11 +247,11 @@ export default function ReviewDetailsPage() {
 
         {/* Action Success Toast Banner */}
         {actionSuccessMsg && (
-          <div className="p-4 bg-[#121214] border border-[#222226] rounded-2xl text-xs text-[#ffffff] flex items-center justify-between">
+          <div className="p-4 bg-[#181818] border border-[#282828] rounded-2xl text-xs text-[#ffffff] flex items-center justify-between">
             <span>{actionSuccessMsg}</span>
             <Link
               href={`/lead/${project.id}`}
-              className="px-3.5 py-1.5 bg-[#5b8def] hover:bg-[#6c9bf5] text-[#000000] rounded-full font-semibold transition"
+              className="px-3.5 py-1.5 bg-[#ffffff] hover:bg-[#e2e2e6] text-[#000000] rounded-full font-semibold transition shadow-sm"
             >
               View Updated Master Cut &rarr;
             </Link>
@@ -260,18 +260,18 @@ export default function ReviewDetailsPage() {
 
         {/* Clash Warning Banner if Main moved forward */}
         {hasClash && review.status === 'open' && (
-          <div className="p-4 bg-[#121214] border border-[#222226] rounded-2xl text-xs text-[#ffffff] space-y-1">
+          <div className="p-4 bg-[#181818] border border-[#282828] rounded-2xl text-xs text-[#ffffff] space-y-1">
             <div className="flex items-center gap-2 font-semibold text-[#ffffff]">
               <AlertTriangle className="w-4 h-4 text-[#c9973a] shrink-0" />
               <span>Merge Clash Detected (Main HEAD Advanced)</span>
             </div>
-            <p className="text-[#8e8e93]">
+            <p className="text-[#8e8e8e]">
               The Lead Master cut has moved forward since this variation was branched. The current HEAD snapshot is{' '}
-              <strong className="font-mono text-[#ffffff]">{latestSnapshot?.message} ({latestSnapshot?.id.slice(0, 8)})</strong>,
+              <strong className="text-[#ffffff]">{latestSnapshot?.message} ({latestSnapshot?.id.slice(0, 8)})</strong>,
               while this variation is based on{' '}
-              <strong className="font-mono text-[#ffffff]">{baseSnapshot?.id.slice(0, 8)}</strong>.
+              <strong className="text-[#ffffff]">{baseSnapshot?.id.slice(0, 8)}</strong>.
             </p>
-            <p className="text-[11px] text-[#8e8e93]">
+            <p className="text-[11px] text-[#8e8e8e]">
               The &quot;Combine&quot; button is disabled to protect against overwriting newer changes. The collaborator can click <strong>&quot;Sync from Main&quot;</strong> in their tab to rebase.
             </p>
           </div>
@@ -281,16 +281,16 @@ export default function ReviewDetailsPage() {
         {isRequestingChanges && review.status === 'open' && (
           <form
             onSubmit={handleRequestChanges}
-            className="p-4 bg-[#121214] border border-[#222226] rounded-2xl space-y-3 text-xs"
+            className="p-4 bg-[#181818] border border-[#282828] rounded-2xl space-y-3 text-xs"
           >
-            <div className="flex items-center justify-between border-b border-[#222226] pb-2">
+            <div className="flex items-center justify-between border-b border-[#282828] pb-2">
               <span className="font-semibold text-[#c9605f]">
                 Request Changes from {variation.author}
               </span>
               <button
                 type="button"
                 onClick={() => setIsRequestingChanges(false)}
-                className="text-[#8e8e93] hover:text-[#ffffff] flex items-center gap-1"
+                className="text-[#8e8e8e] hover:text-[#ffffff] flex items-center gap-1"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Cancel</span>
@@ -298,7 +298,7 @@ export default function ReviewDetailsPage() {
             </div>
 
             <div>
-              <label className="block text-[#8e8e93] mb-1">
+              <label className="block text-[#8e8e8e] mb-1">
                 Feedback &amp; required edits:
               </label>
               <textarea
@@ -306,7 +306,7 @@ export default function ReviewDetailsPage() {
                 onChange={(e) => setFeedbackNote(e.target.value)}
                 placeholder="e.g. Please shorten the beach intro to 5 seconds and align V2 overlay with beat..."
                 rows={3}
-                className="w-full bg-[#000000] border border-[#222226] rounded-xl px-2.5 py-1.5 text-[#ffffff] focus:outline-none focus:border-[#5b8def]"
+                className="w-full bg-[#121212] border border-[#282828] rounded-xl px-2.5 py-1.5 text-[#ffffff] focus:outline-none focus:border-[#5b8def]"
                 required
               />
             </div>
@@ -315,13 +315,13 @@ export default function ReviewDetailsPage() {
               <button
                 type="button"
                 onClick={() => setIsRequestingChanges(false)}
-                className="px-3 py-1.5 text-[#8e8e93] hover:text-[#ffffff]"
+                className="px-3 py-1.5 text-[#8e8e8e] hover:text-[#ffffff]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 bg-transparent hover:bg-[#1a1a1e] text-[#c9605f] border border-[#222226] font-semibold rounded-full transition"
+                className="px-4 py-1.5 bg-transparent hover:bg-[#181818] text-[#c9605f] border border-[#282828] font-semibold rounded-full transition"
               >
                 Send Feedback &amp; Request Changes
               </button>
@@ -336,8 +336,8 @@ export default function ReviewDetailsPage() {
               <span>Preview Variation Video Cut:</span>
               <span className="text-[#ffffff] font-semibold">{variation.name}</span>
             </h2>
-            <span className="text-xs text-[#8e8e93] font-mono">
-              Position: {playerTime.toFixed(2)}s
+            <span className="text-xs text-[#8e8e8e]">
+              Position: <span className="font-mono tabular-nums">{playerTime.toFixed(2)}s</span>
             </span>
           </div>
 
@@ -345,6 +345,7 @@ export default function ReviewDetailsPage() {
             timeline={variation.timeline}
             time={playerTime}
             onTime={setPlayerTime}
+            showControls={true}
           />
         </section>
 
@@ -352,9 +353,9 @@ export default function ReviewDetailsPage() {
         <section className="space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold text-[#ffffff] uppercase tracking-wider flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-[#8e8e93]" />
+              <Layers className="w-3.5 h-3.5 text-[#8e8e8e]" />
               <span>Visual Ghost Timeline:</span>
-              <span className="text-[#8e8e93] font-normal normal-case">
+              <span className="text-[#8e8e8e] font-normal normal-case">
                 Base Cut vs Variation (Removed &amp; Trimmed Tails Highlighted)
               </span>
             </h3>

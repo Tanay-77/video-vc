@@ -80,7 +80,7 @@ export function MediaLibrary({ media, onMediaAdded, onInsertToTimeline }: MediaL
         <div>
           <h3 className="font-semibold text-[#e6e8eb] text-sm flex items-center gap-2">
             <span>Media Pool</span>
-            <span className="text-[11px] bg-[#20252e] text-[#8b93a1] px-2 py-0.5 rounded-full font-mono border border-[#262b33]">
+            <span className="text-[11px] bg-[#20252e] text-[#8b93a1] px-2 py-0.5 rounded-full tabular-nums border border-[#262b33]">
               IndexedDB ({media.length})
             </span>
           </h3>
@@ -99,7 +99,7 @@ export function MediaLibrary({ media, onMediaAdded, onInsertToTimeline }: MediaL
             type="button"
             disabled={isUploading}
             onClick={() => fileInputRef.current?.click()}
-            className="px-3.5 py-1.5 bg-[#5b8def] hover:bg-[#6c9bf5] disabled:bg-[#20252e] text-[#0f1115] text-xs font-semibold rounded-full transition flex items-center gap-1.5"
+            className="px-3.5 py-1.5 bg-[#ffffff] hover:bg-[#e2e2e6] disabled:bg-[#20252e] text-[#000000] text-xs font-semibold rounded-full transition flex items-center gap-1.5 shadow-sm"
           >
             {isUploading ? (
               <>
@@ -158,14 +158,14 @@ export function MediaLibrary({ media, onMediaAdded, onInsertToTimeline }: MediaL
                 <span className="font-medium text-[#e6e8eb] truncate block" title={item.name}>
                   {item.name}
                 </span>
-                <span className="text-[10px] text-[#8b93a1] font-mono shrink-0">
+                <span className="text-[10px] text-[#8b93a1] font-mono tabular-nums shrink-0">
                   {item.duration.toFixed(1)}s
                 </span>
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-[#8b93a1]">
-                <span className="font-mono">{formatBytes(item.size)}</span>
-                <span className="text-[10px] text-[#8b93a1] font-mono">id: {item.id.slice(0, 6)}</span>
+                <span className="tabular-nums">{formatBytes(item.size)}</span>
+                <span className="text-[10px] text-[#8b93a1]">id: {item.id.slice(0, 6)}</span>
               </div>
 
               <div className="flex items-center gap-1.5 pt-1 border-t border-[#262b33]">
