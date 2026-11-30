@@ -173,10 +173,10 @@ interface TimelineViewProps {
 }
 
 const TRACK_ICONS: Record<TrackType, React.ReactNode> = {
-  V2: <Clapperboard className="w-3.5 h-3.5 text-[#4ade80] shrink-0" />,
-  V1: <Film className="w-3.5 h-3.5 text-[#60a5fa] shrink-0" />,
-  A1: <Music className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />,
-  CC: <SlidersHorizontal className="w-3.5 h-3.5 text-[#a78bfa] shrink-0" />,
+  V2: <Clapperboard className="w-3.5 h-3.5 text-[#8e8e8e] shrink-0" />,
+  V1: <Film className="w-3.5 h-3.5 text-[#8e8e8e] shrink-0" />,
+  A1: <Music className="w-3.5 h-3.5 text-[#8e8e8e] shrink-0" />,
+  CC: <SlidersHorizontal className="w-3.5 h-3.5 text-[#8e8e8e] shrink-0" />,
 };
 
 const TRACKS: {
@@ -197,9 +197,9 @@ const TRACKS: {
     bg: 'bg-[#121212]',
     border: 'border-[#282828]',
     clipBg: 'bg-[#183828] hover:bg-[#1e4632] border border-[#25573e] text-[#f0fdf4]',
-    badgeBg: 'bg-[#14532d]/50',
-    badgeText: 'text-[#86efac]',
-    badgeBorder: 'border-[#166534]/60',
+    badgeBg: 'bg-[#242424]',
+    badgeText: 'text-[#d4d4d4]',
+    badgeBorder: 'border-[#323236]',
   },
   {
     id: 'V1',
@@ -210,7 +210,7 @@ const TRACKS: {
     clipBg: 'bg-[#1a1a1a] hover:bg-[#222222] border border-[#303030] text-[#f4f4f4]',
     badgeBg: 'bg-[#242424]',
     badgeText: 'text-[#d4d4d4]',
-    badgeBorder: 'border-[#383838]',
+    badgeBorder: 'border-[#323236]',
   },
   {
     id: 'A1',
@@ -219,9 +219,9 @@ const TRACKS: {
     bg: 'bg-[#121212]',
     border: 'border-[#282828]',
     clipBg: 'bg-[#113a46] hover:bg-[#154857] border border-[#1d5b6d] text-[#f0f9ff]',
-    badgeBg: 'bg-[#155e75]/50',
-    badgeText: 'text-[#67e8f9]',
-    badgeBorder: 'border-[#0e7490]/60',
+    badgeBg: 'bg-[#242424]',
+    badgeText: 'text-[#d4d4d4]',
+    badgeBorder: 'border-[#323236]',
   },
   {
     id: 'CC',
@@ -230,9 +230,9 @@ const TRACKS: {
     bg: 'bg-[#121212]',
     border: 'border-[#282828]',
     clipBg: 'bg-[#3c336b] hover:bg-[#493e82] border border-[#5b4d9e] text-[#fdf4ff]',
-    badgeBg: 'bg-[#4c1d95]/50',
-    badgeText: 'text-[#c4b5fd]',
-    badgeBorder: 'border-[#5b21b6]/60',
+    badgeBg: 'bg-[#242424]',
+    badgeText: 'text-[#d4d4d4]',
+    badgeBorder: 'border-[#323236]',
   },
 ];
 
