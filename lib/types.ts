@@ -34,6 +34,18 @@ export interface Snapshot {
   timeline: Timeline;
 }
 
+export type ConflictResolutionChoice = 'lead' | 'mine';
+
+export interface ResolvedConflictRecord {
+  conflictId: string;
+  clipId: string;
+  clipName: string;
+  track: TrackType;
+  choice: ConflictResolutionChoice;
+  label: string;
+  resolvedAt: string;
+}
+
 export interface Variation {
   id: string;
   name: string;
@@ -41,6 +53,7 @@ export interface Variation {
   baseSnapshotId: string;
   timeline: Timeline;
   status: 'editing' | 'in-review' | 'combined';
+  resolvedConflicts?: ResolvedConflictRecord[];
 }
 
 export interface ReviewRequest {

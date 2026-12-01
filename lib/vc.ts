@@ -1,4 +1,14 @@
-import { Clip, Project, ReviewRequest, Snapshot, Timeline, TrackType, Variation } from './types';
+import {
+  Clip,
+  ConflictResolutionChoice,
+  Project,
+  ResolvedConflictRecord,
+  ReviewRequest,
+  Snapshot,
+  Timeline,
+  TrackType,
+  Variation,
+} from './types';
 
 function generateId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -433,68 +443,291 @@ export function combine(project: Project, reviewId: string): CombineResult {
   };
 }
 
+export type RebaseConflictKind =
+  | 'both-edited'
+  | 'lead-deleted-you-edited'
+  | 'you-deleted-lead-edited';
+
+export interface RebaseConflict {
+  id: string;
+  clipName: string;
+  track: TrackType;
+  kind: RebaseConflictKind;
+  baseClip: Clip;
+  leadClip: Clip | null;
+  varClip: Clip | null;
+  leadSummary: string;
+  varSummary: string;
+}
+
+function clipsHaveIdenticalProperties(a: Clip, b: Clip): boolean {
+  return (
+    a.track === b.track &&
+    Math.abs(a.start - b.start) <= 0.04 &&
+    Math.abs(a.dur - b.dur) <= 0.04 &&
+    Math.abs(a.sourceIn - b.sourceIn) <= 0.04 &&
+    Math.abs(a.sourceOut - b.sourceOut) <= 0.04 &&
+    Math.abs(a.speed - b.speed) <= 0.001
+  );
+}
+
+function findMatchingClip(
+  sourceClip: Clip,
+  candidates: Clip[],
+  usedIds?: Set<string>
+): Clip | undefined {
+  const byId = candidates.find(
+    (c) => (!usedIds || !usedIds.has(c.id)) && c.id === sourceClip.id
+  );
+  if (byId) return byId;
+
+  return candidates.find(
+    (c) =>
+      (!usedIds || !usedIds.has(c.id)) &&
+      c.track === sourceClip.track &&
+      ((sourceClip.mediaId && c.mediaId && sourceClip.mediaId === c.mediaId) ||
+        c.name === sourceClip.name)
+  );
+}
+
+function describeClipChange(actor: string, base: Clip, target: Clip | null): string {
+  if (!target) {
+    return `${actor}: deleted`;
+  }
+  const parts: string[] = [];
+  if (target.track !== base.track) {
+    parts.push(`moved to ${target.track} at ${target.start.toFixed(1)}s`);
+  } else if (Math.abs(target.start - base.start) > 0.04) {
+    parts.push(`moved to ${target.start.toFixed(1)}s`);
+  }
+  if (Math.abs(target.speed - base.speed) > 0.001) {
+    parts.push(`retimed to ${target.speed}x`);
+  } else if (
+    Math.abs(target.dur - base.dur) > 0.04 ||
+    Math.abs(target.sourceIn - base.sourceIn) > 0.04
+  ) {
+    parts.push(`trimmed to ${target.dur.toFixed(1)}s`);
+  }
+  return `${actor}: ${parts.length > 0 ? parts.join(', ') : `edited (${target.dur.toFixed(1)}s)`}`;
+}
+
+function shortFirstName(author: string | undefined, fallback: string): string {
+  const trimmed = (author || '').trim();
+  if (!trimmed) return fallback;
+  const first = trimmed.split(/[\s(]+/)[0];
+  return first || fallback;
+}
+
+/**
+ * Detects true clip-level conflicts between Main and a Variation relative to their common base snapshot.
+ * Identical edits made on both sides or changes to disjoint clips are NOT flagged as conflicts.
+ */
+export function detectRebaseConflicts(
+  variation: Variation,
+  baseSnapshot: Snapshot,
+  mainSnapshot: Snapshot
+): RebaseConflict[] {
+  const baseClips = baseSnapshot?.timeline.clips || [];
+  const mainClips = mainSnapshot.timeline.clips;
+  const varClips = variation.timeline.clips;
+
+  const leadActor = shortFirstName(mainSnapshot.author, 'Lead');
+  const conflicts: RebaseConflict[] = [];
+
+  for (const baseClip of baseClips) {
+    const mainMatch = findMatchingClip(baseClip, mainClips) || null;
+    const varMatch = findMatchingClip(baseClip, varClips) || null;
+
+    // Both deleted identically -> no conflict
+    if (!mainMatch && !varMatch) {
+      continue;
+    }
+
+    // Collaborator deleted while Lead edited
+    if (mainMatch && !varMatch) {
+      if (!clipsHaveIdenticalProperties(baseClip, mainMatch)) {
+        conflicts.push({
+          id: baseClip.id,
+          clipName: baseClip.name,
+          track: mainMatch.track,
+          kind: 'you-deleted-lead-edited',
+          baseClip: { ...baseClip },
+          leadClip: { ...mainMatch },
+          varClip: null,
+          leadSummary: describeClipChange(leadActor, baseClip, mainMatch),
+          varSummary: 'You: deleted',
+        });
+      }
+      continue;
+    }
+
+    // Lead deleted while Collaborator edited
+    if (!mainMatch && varMatch) {
+      if (!clipsHaveIdenticalProperties(baseClip, varMatch)) {
+        conflicts.push({
+          id: baseClip.id,
+          clipName: baseClip.name,
+          track: varMatch.track,
+          kind: 'lead-deleted-you-edited',
+          baseClip: { ...baseClip },
+          leadClip: null,
+          varClip: { ...varMatch },
+          leadSummary: `${leadActor}: deleted`,
+          varSummary: describeClipChange('You', baseClip, varMatch),
+        });
+      }
+      continue;
+    }
+
+    // Both still present -> check if both modified differently
+    if (mainMatch && varMatch) {
+      const leadChanged = !clipsHaveIdenticalProperties(baseClip, mainMatch);
+      const varChanged = !clipsHaveIdenticalProperties(baseClip, varMatch);
+      if (leadChanged && varChanged && !clipsHaveIdenticalProperties(mainMatch, varMatch)) {
+        conflicts.push({
+          id: baseClip.id,
+          clipName: baseClip.name,
+          track: varMatch.track,
+          kind: 'both-edited',
+          baseClip: { ...baseClip },
+          leadClip: { ...mainMatch },
+          varClip: { ...varMatch },
+          leadSummary: describeClipChange(leadActor, baseClip, mainMatch),
+          varSummary: describeClipChange('You', baseClip, varMatch),
+        });
+      }
+    }
+  }
+
+  return conflicts;
+}
+
 /**
  * Rebases a variation against Main's latest snapshot (like git pull --rebase).
  * - Matches clips between Main and variation (by id, or by mediaId+track / name+track).
- * - If a clip was deleted on Main (was in base, but not in main), it is removed from the variation.
- * - If a clip was trimmed/moved on Main and the collaborator did NOT edit that clip locally, it adopts Main's trim/timing.
- * - If the collaborator made local edits to that clip, the collaborator's edits are preserved.
- * - Truly new clips added on Main are appended.
- * - Truly new clips added locally by collaborator are preserved.
+ * - If explicit conflict `resolutions` are provided, applies the user's choice per conflicted clip
+ *   and records `resolvedConflicts` so Lead's Review diff shows how each clash was resolved.
+ * - Identical edits made on both sides merge cleanly without duplicating clips.
  * - Clips are kept free of collisions/overlaps via preventOverlaps.
  * - baseSnapshotId is updated to mainSnapshot.id.
  */
 export function rebaseVariation(
   variation: Variation,
   baseSnapshot: Snapshot,
-  mainSnapshot: Snapshot
+  mainSnapshot: Snapshot,
+  resolutions?: Record<string, ConflictResolutionChoice>
 ): Variation {
   const mainClips = mainSnapshot.timeline.clips;
   const baseClips = baseSnapshot?.timeline.clips || [];
   const varClips = variation.timeline.clips;
 
+  const detectedConflicts = detectRebaseConflicts(variation, baseSnapshot, mainSnapshot);
+  const conflictByBaseId = new Map(detectedConflicts.map((c) => [c.id, c]));
+
   const matchedMainIds = new Set<string>();
+  const matchedBaseIds = new Set<string>();
   const updatedClips: Clip[] = [];
+  const resolvedRecords: ResolvedConflictRecord[] = [];
+
+  const leadActor = shortFirstName(mainSnapshot.author, 'Lead');
+  const varActor = shortFirstName(variation.author, 'Collaborator');
+  const nowIso = new Date().toISOString();
 
   for (const vClip of varClips) {
-    // Find matching clip in main (exact ID first, then media+track or name+track)
-    const mainMatch = mainClips.find(
-      (mc) =>
-        !matchedMainIds.has(mc.id) &&
-        (mc.id === vClip.id ||
-          (mc.track === vClip.track &&
-            ((vClip.mediaId && mc.mediaId && vClip.mediaId === mc.mediaId) || vClip.name === mc.name)))
-    );
+    const mainMatch = findMatchingClip(vClip, mainClips, matchedMainIds);
+    const baseMatch = findMatchingClip(vClip, baseClips, matchedBaseIds);
 
-    // Find matching clip in base to check if it was deleted on Main
-    const baseMatch = baseClips.find(
-      (bc) =>
-        bc.id === vClip.id ||
-        (bc.track === vClip.track &&
-          ((vClip.mediaId && bc.mediaId && vClip.mediaId === bc.mediaId) || vClip.name === bc.name))
-    );
+    if (baseMatch) matchedBaseIds.add(baseMatch.id);
+    if (mainMatch) matchedMainIds.add(mainMatch.id);
 
-    // If the clip existed in base but is now deleted on Main, remove it
+    const conflict = baseMatch ? conflictByBaseId.get(baseMatch.id) : undefined;
+    const explicitChoice = conflict && resolutions ? resolutions[conflict.id] : undefined;
+
+    // Handle Lead-deleted-while-you-edited
     if (baseMatch && !mainMatch) {
+      if (conflict && explicitChoice === 'mine') {
+        updatedClips.push({ ...vClip });
+        resolvedRecords.push({
+          conflictId: conflict.id,
+          clipId: vClip.id,
+          clipName: vClip.name,
+          track: vClip.track,
+          choice: 'mine',
+          label: 'Resolved: kept edited clip',
+          resolvedAt: nowIso,
+        });
+      } else if (conflict && explicitChoice === 'lead') {
+        resolvedRecords.push({
+          conflictId: conflict.id,
+          clipId: baseMatch.id,
+          clipName: baseMatch.name,
+          track: baseMatch.track,
+          choice: 'lead',
+          label: 'Resolved: kept deletion',
+          resolvedAt: nowIso,
+        });
+      }
+      // If no conflict (only Lead deleted) or explicit 'lead' deletion chosen, drop clip
       continue;
     }
 
     if (mainMatch) {
-      matchedMainIds.add(mainMatch.id);
+      const locallyModified = baseMatch
+        ? !clipsHaveIdenticalProperties(vClip, baseMatch)
+        : false;
 
-      // Check if collaborator made local private edits to this clip
-      const locallyModified =
-        baseMatch &&
-        (Math.abs(vClip.dur - baseMatch.dur) > 0.04 ||
-          Math.abs(vClip.start - baseMatch.start) > 0.04 ||
-          Math.abs(vClip.sourceIn - baseMatch.sourceIn) > 0.04 ||
-          Math.abs(vClip.speed - baseMatch.speed) > 0.01);
-
-      if (!locallyModified) {
-        // Adopt Lead's trim & timing directly!
+      // Both made identical edits -> take mainMatch cleanly (same result)
+      if (clipsHaveIdenticalProperties(vClip, mainMatch)) {
         updatedClips.push({
           ...vClip,
           id: mainMatch.id,
+          track: mainMatch.track,
+          name: mainMatch.name,
+          mediaId: mainMatch.mediaId,
+          dur: mainMatch.dur,
+          start: mainMatch.start,
+          sourceIn: mainMatch.sourceIn,
+          sourceOut: mainMatch.sourceOut,
+          speed: mainMatch.speed,
+        });
+        continue;
+      }
+
+      if (conflict && explicitChoice) {
+        if (explicitChoice === 'lead') {
+          updatedClips.push({
+            ...mainMatch,
+          });
+          resolvedRecords.push({
+            conflictId: conflict.id,
+            clipId: mainMatch.id,
+            clipName: mainMatch.name,
+            track: mainMatch.track,
+            choice: 'lead',
+            label: `Resolved: kept ${leadActor}'s version`,
+            resolvedAt: nowIso,
+          });
+        } else {
+          updatedClips.push({ ...vClip });
+          resolvedRecords.push({
+            conflictId: conflict.id,
+            clipId: vClip.id,
+            clipName: vClip.name,
+            track: vClip.track,
+            choice: 'mine',
+            label: `Resolved: kept ${varActor}'s version`,
+            resolvedAt: nowIso,
+          });
+        }
+        continue;
+      }
+
+      if (!locallyModified) {
+        // Adopt Lead's trim & timing directly
+        updatedClips.push({
+          ...vClip,
+          id: mainMatch.id,
+          track: mainMatch.track,
           name: mainMatch.name,
           mediaId: mainMatch.mediaId,
           dur: mainMatch.dur,
@@ -513,12 +746,46 @@ export function rebaseVariation(
     }
   }
 
-  // Add genuinely new clips from Main that were not matched
+  // Handle clips in Main not yet matched in varClips (truly new on Main OR deleted locally by collaborator)
   for (const mc of mainClips) {
-    if (!matchedMainIds.has(mc.id)) {
-      updatedClips.push({ ...mc });
-      matchedMainIds.add(mc.id);
+    if (matchedMainIds.has(mc.id)) continue;
+
+    const baseMatch = findMatchingClip(mc, baseClips, matchedBaseIds);
+    if (baseMatch) {
+      matchedBaseIds.add(baseMatch.id);
+      const conflict = conflictByBaseId.get(baseMatch.id);
+      const explicitChoice = conflict && resolutions ? resolutions[conflict.id] : undefined;
+
+      if (conflict && explicitChoice === 'lead') {
+        updatedClips.push({ ...mc });
+        matchedMainIds.add(mc.id);
+        resolvedRecords.push({
+          conflictId: conflict.id,
+          clipId: mc.id,
+          clipName: mc.name,
+          track: mc.track,
+          choice: 'lead',
+          label: `Resolved: kept ${leadActor}'s edited clip`,
+          resolvedAt: nowIso,
+        });
+      } else if (conflict && explicitChoice === 'mine') {
+        resolvedRecords.push({
+          conflictId: conflict.id,
+          clipId: baseMatch.id,
+          clipName: baseMatch.name,
+          track: baseMatch.track,
+          choice: 'mine',
+          label: 'Resolved: kept deletion',
+          resolvedAt: nowIso,
+        });
+      }
+      // If collaborator deleted cleanly without conflict (or chose 'mine' keep deletion), do NOT re-add mc
+      continue;
     }
+
+    // Genuinely new clip added on Main
+    updatedClips.push({ ...mc });
+    matchedMainIds.add(mc.id);
   }
 
   const resolvedTimeline = preventOverlaps({ clips: updatedClips });
@@ -527,5 +794,6 @@ export function rebaseVariation(
     ...variation,
     baseSnapshotId: mainSnapshot.id,
     timeline: resolvedTimeline,
+    resolvedConflicts: resolvedRecords.length > 0 ? resolvedRecords : undefined,
   };
 }

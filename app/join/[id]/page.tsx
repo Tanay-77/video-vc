@@ -8,10 +8,25 @@ import { EditorWorkspacePanel, WorkspaceTab } from '@/components/EditorWorkspace
 import { TimelineView } from '@/components/TimelineView';
 import { PlayerView } from '@/components/PlayerView';
 import { useProject } from '@/lib/sync';
-import { Clip, MediaItem, ReviewRequest, Snapshot, Timeline, Variation } from '@/lib/types';
+import {
+  Clip,
+  ConflictResolutionChoice,
+  MediaItem,
+  ReviewRequest,
+  Snapshot,
+  Timeline,
+  Variation,
+} from '@/lib/types';
 import { buildTimeline } from '@/lib/buildTimeline';
 import { diffTimelines } from '@/lib/diff';
-import { hasTrackOverlaps, preventOverlaps, rebaseVariation } from '@/lib/vc';
+import {
+  detectRebaseConflicts,
+  hasTrackOverlaps,
+  preventOverlaps,
+  RebaseConflict,
+  rebaseVariation,
+} from '@/lib/vc';
+import { RebaseConflictModal } from '@/components/RebaseConflictModal';
 import { X, Send, CheckCircle2 } from 'lucide-react';
 
 export default function CollaboratorPage() {
@@ -156,10 +171,11 @@ export default function CollaboratorPage() {
     setIsCreatingVariation(false);
   }, [isLoading, project, selectedVariationId, getInitialSourceTimeline, setProject]);
 
-  // Submit review form state
+  // Submit review & rebase conflict modal state
   const [reviewMessage, setReviewMessage] = useState('');
   const [reviewSuccessMsg, setReviewSuccessMsg] = useState<string | null>(null);
   const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
+  const [pendingConflicts, setPendingConflicts] = useState<RebaseConflict[]>([]);
 
   const latestSnapshot = project && project.snapshots.length > 0
     ? project.snapshots[project.snapshots.length - 1]
@@ -230,57 +246,82 @@ export default function CollaboratorPage() {
     activeVariation.baseSnapshotId !== latestSnapshot.id
   );
 
-  // Sync Lead's pushed snapshot into the active variation (rebase)
-  const handleSyncWithMain = useCallback(() => {
-    if (!activeVariation || !latestSnapshot) return;
+  // Execute rebase once there are zero conflicts or all conflicts have explicit resolutions
+  const executeSyncWithMain = useCallback(
+    (choices?: Record<string, ConflictResolutionChoice>) => {
+      if (!activeVariation || !latestSnapshot) return;
 
-    setProject((prev) => {
-      if (!prev) return prev;
-      const currentMain = prev.snapshots.length > 0 ? prev.snapshots[prev.snapshots.length - 1] : null;
-      if (!currentMain) return prev;
+      setProject((prev) => {
+        if (!prev) return prev;
+        const currentMain = prev.snapshots.length > 0 ? prev.snapshots[prev.snapshots.length - 1] : null;
+        if (!currentMain) return prev;
 
-      let rebased: Variation;
-      if (!hasVariationChanges || activeVariation.status === 'combined') {
-        rebased = {
-          ...activeVariation,
-          baseSnapshotId: currentMain.id,
-          timeline: JSON.parse(JSON.stringify(currentMain.timeline)),
-          status: activeVariation.status === 'combined' ? 'combined' : 'editing',
-        };
-      } else {
-        const baseSnap =
-          prev.snapshots.find((s) => s.id === activeVariation.baseSnapshotId) ||
-          (prev.snapshots.length > 1 ? prev.snapshots[prev.snapshots.length - 2] : prev.snapshots[0]);
-        rebased = rebaseVariation(activeVariation, baseSnap, currentMain);
-      }
-
-      const updatedVariations = prev.variations.map((v) => {
-        if (v.id === activeVariation.id) {
-          return rebased;
-        }
-        return v;
-      });
-
-      const updatedReviews = prev.reviews.map((r) => {
-        if (r.variationId === activeVariation.id && r.status === 'open') {
-          return {
-            ...r,
+        let rebased: Variation;
+        if (!hasVariationChanges || activeVariation.status === 'combined') {
+          rebased = {
+            ...activeVariation,
             baseSnapshotId: currentMain.id,
+            timeline: JSON.parse(JSON.stringify(currentMain.timeline)),
+            status: activeVariation.status === 'combined' ? 'combined' : 'editing',
+            resolvedConflicts: undefined,
           };
+        } else {
+          const baseSnap =
+            prev.snapshots.find((s) => s.id === activeVariation.baseSnapshotId) ||
+            (prev.snapshots.length > 1 ? prev.snapshots[prev.snapshots.length - 2] : prev.snapshots[0]);
+          rebased = rebaseVariation(activeVariation, baseSnap, currentMain, choices);
         }
-        return r;
+
+        const updatedVariations = prev.variations.map((v) => {
+          if (v.id === activeVariation.id) {
+            return rebased;
+          }
+          return v;
+        });
+
+        const updatedReviews = prev.reviews.map((r) => {
+          if (r.variationId === activeVariation.id && r.status === 'open') {
+            return {
+              ...r,
+              baseSnapshotId: currentMain.id,
+            };
+          }
+          return r;
+        });
+
+        return {
+          ...prev,
+          variations: updatedVariations,
+          reviews: updatedReviews,
+        };
       });
 
-      return {
-        ...prev,
-        variations: updatedVariations,
-        reviews: updatedReviews,
-      };
-    });
+      setPendingConflicts([]);
+      setSyncSuccessMsg(`Synced variation "${activeVariation.name}" with Main!`);
+      setTimeout(() => setSyncSuccessMsg(null), 3000);
+    },
+    [activeVariation, latestSnapshot, setProject, hasVariationChanges]
+  );
 
-    setSyncSuccessMsg(`Synced variation "${activeVariation.name}" with Main!`);
-    setTimeout(() => setSyncSuccessMsg(null), 3000);
-  }, [activeVariation, latestSnapshot, setProject, hasVariationChanges]);
+  // Sync Lead's pushed snapshot into the active variation (pauses with conflict UI if same clips diverged)
+  const handleSyncWithMain = useCallback(() => {
+    if (!project || !activeVariation || !latestSnapshot) return;
+
+    if (hasVariationChanges && activeVariation.status !== 'combined') {
+      const baseSnap =
+        project.snapshots.find((s) => s.id === activeVariation.baseSnapshotId) ||
+        (project.snapshots.length > 1 ? project.snapshots[project.snapshots.length - 2] : project.snapshots[0]);
+      if (baseSnap) {
+        const conflicts = detectRebaseConflicts(activeVariation, baseSnap, latestSnapshot);
+        if (conflicts.length > 0) {
+          setPendingConflicts(conflicts);
+          return;
+        }
+      }
+    }
+
+    executeSyncWithMain();
+  }, [project, activeVariation, latestSnapshot, hasVariationChanges, executeSyncWithMain]);
 
   // Handler to update the active variation timeline
   const handleUpdateVariationTimeline = useCallback((updatedTimeline: Timeline) => {
@@ -751,6 +792,15 @@ export default function CollaboratorPage() {
           </form>
         </div>
       )}
+
+      {/* Rebase Conflict Resolver Modal */}
+      <RebaseConflictModal
+        isOpen={pendingConflicts.length > 0}
+        conflicts={pendingConflicts}
+        leadAuthorName={latestSnapshot?.author}
+        onCancel={() => setPendingConflicts([])}
+        onResolve={executeSyncWithMain}
+      />
 
       {/* Confirmation Toast when review is sent */}
       {reviewSuccessMsg && (

@@ -15,6 +15,7 @@ import {
   combine,
   isClash,
   rebaseVariation,
+  detectRebaseConflicts,
 } from '../lib/vc';
 import { Clip, Timeline, Snapshot, Variation } from '../lib/types';
 
@@ -523,6 +524,169 @@ describe('lib/vc.ts - Pure Immutable Version Control Functions', () => {
       expect(rebased.timeline.clips.length).toBe(2);
       expect(rebased.timeline.clips.find((c) => c.id === 'c2')).toBeUndefined();
       expect(rebased.timeline.clips.find((c) => c.id === 'c3')).toBeDefined();
+    });
+  });
+
+  describe('detectRebaseConflicts & explicit rebase resolutions', () => {
+    it('flags diverging edits on the same clip with human summaries and resolves according to user choice', () => {
+      const baseSnap: Snapshot = {
+        id: 'snap-1',
+        parentId: null,
+        author: 'Alex (Lead)',
+        message: 'Base cut',
+        createdAt: new Date().toISOString(),
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 0, dur: 6.0, sourceIn: 0, sourceOut: 6.0, speed: 1 },
+          ],
+        },
+      };
+
+      const variation: Variation = {
+        id: 'var-1',
+        name: "Jordan's Cut",
+        author: 'Jordan (Collaborator)',
+        baseSnapshotId: 'snap-1',
+        status: 'editing',
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 4.8, dur: 6.0, sourceIn: 0, sourceOut: 6.0, speed: 1 },
+          ],
+        },
+      };
+
+      const mainSnap: Snapshot = {
+        id: 'snap-2',
+        parentId: 'snap-1',
+        author: 'Alex (Lead)',
+        message: 'Trimmed waves',
+        createdAt: new Date().toISOString(),
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 0, dur: 4.2, sourceIn: 0, sourceOut: 4.2, speed: 1 },
+          ],
+        },
+      };
+
+      const conflicts = detectRebaseConflicts(variation, baseSnap, mainSnap);
+      expect(conflicts.length).toBe(1);
+      expect(conflicts[0].kind).toBe('both-edited');
+      expect(conflicts[0].leadSummary).toBe('Alex: trimmed to 4.2s');
+      expect(conflicts[0].varSummary).toBe('You: moved to 4.8s');
+
+      const keptLead = rebaseVariation(variation, baseSnap, mainSnap, { [conflicts[0].id]: 'lead' });
+      expect(keptLead.timeline.clips[0].dur).toBe(4.2);
+      expect(keptLead.timeline.clips[0].start).toBe(0);
+      expect(keptLead.resolvedConflicts?.[0].label).toBe("Resolved: kept Alex's version");
+
+      const keptMine = rebaseVariation(variation, baseSnap, mainSnap, { [conflicts[0].id]: 'mine' });
+      expect(keptMine.timeline.clips[0].start).toBe(4.8);
+      expect(keptMine.resolvedConflicts?.[0].label).toBe("Resolved: kept Jordan's version");
+    });
+
+    it('does not flag identical edits made by both Lead and Collaborator', () => {
+      const baseSnap: Snapshot = {
+        id: 'snap-1',
+        parentId: null,
+        author: 'Alex (Lead)',
+        message: 'Base cut',
+        createdAt: new Date().toISOString(),
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 0, dur: 6.0, sourceIn: 0, sourceOut: 6.0, speed: 1 },
+          ],
+        },
+      };
+
+      const variation: Variation = {
+        id: 'var-1',
+        name: "Jordan's Cut",
+        author: 'Jordan',
+        baseSnapshotId: 'snap-1',
+        status: 'editing',
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 0, dur: 4.2, sourceIn: 0, sourceOut: 4.2, speed: 1 },
+          ],
+        },
+      };
+
+      const mainSnap: Snapshot = {
+        id: 'snap-2',
+        parentId: 'snap-1',
+        author: 'Alex (Lead)',
+        message: 'Trimmed waves',
+        createdAt: new Date().toISOString(),
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 0, dur: 4.2, sourceIn: 0, sourceOut: 4.2, speed: 1 },
+          ],
+        },
+      };
+
+      const conflicts = detectRebaseConflicts(variation, baseSnap, mainSnap);
+      expect(conflicts.length).toBe(0);
+    });
+
+    it('handles delete vs edit conflicts in both directions', () => {
+      const baseSnap: Snapshot = {
+        id: 'snap-1',
+        parentId: null,
+        author: 'Alex (Lead)',
+        message: 'Base cut',
+        createdAt: new Date().toISOString(),
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 0, dur: 6.0, sourceIn: 0, sourceOut: 6.0, speed: 1 },
+            { id: 'c2', mediaId: 'm2', track: 'V1', name: 'sky.mp4', start: 6.0, dur: 5.0, sourceIn: 0, sourceOut: 5.0, speed: 1 },
+          ],
+        },
+      };
+
+      // Collaborator edited c1 and deleted c2
+      const variation: Variation = {
+        id: 'var-1',
+        name: "Jordan's Cut",
+        author: 'Jordan',
+        baseSnapshotId: 'snap-1',
+        status: 'editing',
+        timeline: {
+          clips: [
+            { id: 'c1', mediaId: 'm1', track: 'V1', name: 'waves.mp4', start: 0, dur: 3.5, sourceIn: 0, sourceOut: 3.5, speed: 1 },
+          ],
+        },
+      };
+
+      // Lead deleted c1 and edited c2
+      const mainSnap: Snapshot = {
+        id: 'snap-2',
+        parentId: 'snap-1',
+        author: 'Alex (Lead)',
+        message: 'Main update',
+        createdAt: new Date().toISOString(),
+        timeline: {
+          clips: [
+            { id: 'c2', mediaId: 'm2', track: 'V1', name: 'sky.mp4', start: 0, dur: 4.0, sourceIn: 0, sourceOut: 4.0, speed: 1 },
+          ],
+        },
+      };
+
+      const conflicts = detectRebaseConflicts(variation, baseSnap, mainSnap);
+      expect(conflicts.length).toBe(2);
+      expect(conflicts[0].kind).toBe('lead-deleted-you-edited');
+      expect(conflicts[1].kind).toBe('you-deleted-lead-edited');
+
+      // Keep collaborator's edited c1, keep collaborator's deletion of c2
+      const resolved = rebaseVariation(variation, baseSnap, mainSnap, {
+        c1: 'mine',
+        c2: 'mine',
+      });
+      expect(resolved.timeline.clips.length).toBe(1);
+      expect(resolved.timeline.clips[0].id).toBe('c1');
+      expect(resolved.resolvedConflicts?.map((r) => r.label)).toEqual([
+        'Resolved: kept edited clip',
+        'Resolved: kept deletion',
+      ]);
     });
   });
 });

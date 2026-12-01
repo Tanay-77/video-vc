@@ -986,6 +986,7 @@ export function EditorWorkspacePanel({
                       baseTimeline={effectiveBaseTimeline}
                       variationTimeline={selectedVariation.timeline}
                       onSelectClip={onSelectClip}
+                      resolvedConflicts={selectedVariation.resolvedConflicts}
                     />
 
                     {/* Change request note input when active */}
@@ -1169,6 +1170,7 @@ export function EditorWorkspacePanel({
                             baseTimeline={baseSnapshot.timeline}
                             variationTimeline={activeVariation.timeline}
                             onSelectClip={onSelectClip}
+                            resolvedConflicts={activeVariation.resolvedConflicts}
                           />
                         </div>
                       )}

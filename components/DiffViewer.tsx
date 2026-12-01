@@ -2,13 +2,14 @@
 
 import React, { useState } from 'react';
 import { FileText, LayoutList } from 'lucide-react';
-import { Timeline } from '../lib/types';
+import { ResolvedConflictRecord, Timeline } from '../lib/types';
 import { diffTimelines, renderGitText } from '../lib/diff';
 
 interface DiffViewerProps {
   baseTimeline: Timeline;
   variationTimeline: Timeline;
   onSelectClip?: (clipId: string, time: number) => void;
+  resolvedConflicts?: ResolvedConflictRecord[];
 }
 
 export interface LegacyClipDiff {
@@ -46,13 +47,34 @@ export function computeTimelineDiff(base: Timeline, target: Timeline): LegacyCli
   });
 }
 
-export function DiffViewer({ baseTimeline, variationTimeline, onSelectClip }: DiffViewerProps) {
+export function DiffViewer({
+  baseTimeline,
+  variationTimeline,
+  onSelectClip,
+  resolvedConflicts = [],
+}: DiffViewerProps) {
   const [viewMode, setViewMode] = useState<'cards' | 'git'>('cards');
   const diffResult = diffTimelines(baseTimeline, variationTimeline);
   const gitText = renderGitText(diffResult);
 
   const changedItems = diffResult.items.filter((item) => item.status !== 'unchanged');
   const totalChanges = changedItems.length;
+
+  const findResolution = (clipId: string, name: string, track: string) =>
+    resolvedConflicts.find(
+      (r) => r.clipId === clipId || (r.clipName === name && r.track === track)
+    );
+
+  // Resolved conflicts whose chosen result matches Main (e.g. "kept Alex's version")
+  // still appear in the review diff so the Lead sees the whole story.
+  const unmatchedResolved = resolvedConflicts.filter(
+    (r) =>
+      !changedItems.some(
+        (d) =>
+          d.clipId === r.clipId ||
+          (d.name === r.clipName && (d.after?.track || d.before?.track) === r.track)
+      )
+  );
 
   const baseDuration = baseTimeline.clips.reduce((max, c) => Math.max(max, c.start + c.dur), 0);
   const varDuration = variationTimeline.clips.reduce((max, c) => Math.max(max, c.start + c.dur), 0);
@@ -112,56 +134,77 @@ export function DiffViewer({ baseTimeline, variationTimeline, onSelectClip }: Di
         <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
           {changedItems.map((d, idx) => {
               if (d.status === 'added' && d.after) {
+                const res = findResolution(d.after.id, d.after.name, d.after.track);
                 return (
                   <div
                     key={`diff-${idx}`}
                     onClick={() => onSelectClip?.(d.after!.id, d.after!.start)}
-                    className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] hover:border-[#3e3e44] hover:bg-[#222222] cursor-pointer transition flex items-center justify-between gap-2 group"
+                    className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] hover:border-[#3e3e44] hover:bg-[#222222] cursor-pointer transition space-y-1.5 group"
                     title="Click to scroll timeline to this clip and highlight it"
                   >
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#4b9b74] shrink-0" />
-                      <span className="text-[10px] font-medium bg-[#4b9b74]/10 text-[#86cfb0] border border-[#4b9b74]/25 px-1.5 py-0.5 rounded shrink-0">
-                        Added
-                      </span>
-                      <span className="font-medium text-[#f4f4f5] truncate">{d.after.name}</span>
-                      <span className="text-[10px] text-[#71717a] font-mono shrink-0">
-                        {d.after.track}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#4b9b74] shrink-0" />
+                        <span className="text-[10px] font-medium bg-[#4b9b74]/10 text-[#86cfb0] border border-[#4b9b74]/25 px-1.5 py-0.5 rounded shrink-0">
+                          Added
+                        </span>
+                        <span className="font-medium text-[#f4f4f5] truncate">{d.after.name}</span>
+                        <span className="text-[10px] text-[#71717a] font-mono shrink-0">
+                          {d.after.track}
+                        </span>
+                      </div>
+                      <span className="font-mono tabular-nums text-[10px] text-[#a1a1aa] shrink-0">
+                        {d.after.start.toFixed(1)}s &middot; {d.after.dur.toFixed(1)}s
                       </span>
                     </div>
-                    <span className="font-mono tabular-nums text-[10px] text-[#a1a1aa] shrink-0">
-                      {d.after.start.toFixed(1)}s &middot; {d.after.dur.toFixed(1)}s
-                    </span>
+                    {res && (
+                      <div>
+                        <span className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-[#242424] border border-[#323236] text-[#a1a1aa]">
+                          {res.label}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               }
 
               if (d.status === 'removed' && d.before) {
+                const res = findResolution(d.before.id, d.before.name, d.before.track);
                 return (
                   <div
                     key={`diff-${idx}`}
                     onClick={() => onSelectClip?.(d.before!.id, d.before!.start)}
-                    className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] hover:border-[#3e3e44] hover:bg-[#222222] cursor-pointer transition flex items-center justify-between gap-2 group"
+                    className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] hover:border-[#3e3e44] hover:bg-[#222222] cursor-pointer transition space-y-1.5 group"
                     title="Click to scroll timeline to this removed clip's position"
                   >
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#b85c62] shrink-0" />
-                      <span className="text-[10px] font-medium bg-[#b85c62]/10 text-[#dfa2a6] border border-[#b85c62]/25 px-1.5 py-0.5 rounded shrink-0">
-                        Removed
-                      </span>
-                      <span className="font-medium line-through text-[#a1a1aa] truncate">{d.before.name}</span>
-                      <span className="text-[10px] text-[#71717a] font-mono shrink-0">
-                        {d.before.track}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#b85c62] shrink-0" />
+                        <span className="text-[10px] font-medium bg-[#b85c62]/10 text-[#dfa2a6] border border-[#b85c62]/25 px-1.5 py-0.5 rounded shrink-0">
+                          Removed
+                        </span>
+                        <span className="font-medium line-through text-[#a1a1aa] truncate">{d.before.name}</span>
+                        <span className="text-[10px] text-[#71717a] font-mono shrink-0">
+                          {d.before.track}
+                        </span>
+                      </div>
+                      <span className="font-mono tabular-nums text-[10px] text-[#71717a] shrink-0">
+                        {d.before.start.toFixed(1)}s &middot; {d.before.dur.toFixed(1)}s
                       </span>
                     </div>
-                    <span className="font-mono tabular-nums text-[10px] text-[#71717a] shrink-0">
-                      {d.before.start.toFixed(1)}s &middot; {d.before.dur.toFixed(1)}s
-                    </span>
+                    {res && (
+                      <div>
+                        <span className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-[#242424] border border-[#323236] text-[#a1a1aa]">
+                          {res.label}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               }
 
               if (d.status === 'modified' && d.before && d.after) {
+                const res = findResolution(d.after.id, d.after.name, d.after.track);
                 return (
                   <div
                     key={`diff-${idx}`}
@@ -204,6 +247,14 @@ export function DiffViewer({ baseTimeline, variationTimeline, onSelectClip }: Di
                         <div>Speed: <span className="font-mono tabular-nums text-[#d4d4d8]">{d.before.speed}x &rarr; {d.after.speed}x</span></div>
                       )}
                     </div>
+
+                    {res && (
+                      <div>
+                        <span className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-[#242424] border border-[#323236] text-[#a1a1aa]">
+                          {res.label}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               }
@@ -211,7 +262,25 @@ export function DiffViewer({ baseTimeline, variationTimeline, onSelectClip }: Di
               return null;
             })}
 
-          {totalChanges === 0 && (
+          {unmatchedResolved.map((res) => (
+            <div
+              key={`resolved-${res.conflictId}`}
+              className="px-3 py-2.5 rounded-lg bg-[#1c1c1c] border border-[#282828] flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0 flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#71717a] shrink-0" />
+                <span className="font-medium text-[#d4d4d8] truncate">{res.clipName}</span>
+                <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#262626] border border-[#323236] text-[#a1a1aa] font-mono shrink-0">
+                  {res.track}
+                </span>
+              </div>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#242424] border border-[#323236] text-[#a1a1aa] shrink-0">
+                {res.label}
+              </span>
+            </div>
+          ))}
+
+          {totalChanges === 0 && unmatchedResolved.length === 0 && (
             <div className="text-center py-4 text-[#71717a] text-[11px]">
               No differences between base snapshot and variation.
             </div>
