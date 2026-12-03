@@ -42,7 +42,6 @@ export function PlayerView({
   const [localIsPlaying, setLocalIsPlaying] = useState<boolean>(false);
   const [localIsVideoMuted, setLocalIsVideoMuted] = useState<boolean>(true); // Default muted as music sits on top
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
-  const [currentV1Src, setCurrentV1Src] = useState<string | null>(null);
 
   const isPlaying = propIsPlaying !== undefined ? propIsPlaying : localIsPlaying;
   const setIsPlaying = (next: boolean) => {
@@ -62,7 +61,7 @@ export function PlayerView({
     }
   };
 
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
   const audioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
 
   // Determine effective playhead time
@@ -135,60 +134,106 @@ export function PlayerView({
     return () => clearInterval(interval);
   }, [isPlaying, currentTime, totalDuration]);
 
-  // Find V1 clip covering current time t
+  // Unique V1 mediaIds to keep pre-buffered <video> elements mounted (prevents black flashes between cuts)
+  const v1MediaIds = useMemo(() => {
+    return Array.from(
+      new Set(
+        timeline.clips
+          .filter((c) => c.track === 'V1' && c.mediaId)
+          .map((c) => c.mediaId!)
+      )
+    );
+  }, [timeline.clips]);
+
+  // Sorted V1 clips for exact transition & next-clip pre-seeking
+  const sortedV1Clips = useMemo(() => {
+    return timeline.clips
+      .filter((c) => c.track === 'V1')
+      .sort((a, b) => a.start - b.start);
+  }, [timeline.clips]);
+
+  // Find V1 clip covering current time t (with tiny 0.04s boundary bridge between touching clips)
   const currentV1Clip = useMemo(() => {
-    return timeline.clips.find(
-      (c) => c.track === 'V1' && currentTime >= c.start && currentTime < c.start + c.dur
-    ) || null;
-  }, [timeline.clips, currentTime]);
+    const exact = sortedV1Clips.find(
+      (c) => currentTime >= c.start && currentTime < c.start + c.dur
+    );
+    if (exact) return exact;
 
-  // Synchronize V1 Video element
+    // Prevent single-frame black flash across floating-point boundaries between adjacent clips
+    for (let i = 0; i < sortedV1Clips.length - 1; i++) {
+      const a = sortedV1Clips[i];
+      const b = sortedV1Clips[i + 1];
+      const gap = b.start - (a.start + a.dur);
+      if (gap >= -0.02 && gap <= 0.06 && currentTime >= a.start + a.dur - 0.02 && currentTime <= b.start + 0.02) {
+        return b;
+      }
+    }
+    return null;
+  }, [sortedV1Clips, currentTime]);
+
+  // Next upcoming V1 clip so we can pre-decode its entry frame ahead of the cut
+  const nextV1Clip = useMemo(() => {
+    if (sortedV1Clips.length === 0) return null;
+    if (!currentV1Clip) {
+      return sortedV1Clips.find((c) => c.start > currentTime) || null;
+    }
+    return sortedV1Clips.find((c) => c.start > currentV1Clip.start + 0.01) || null;
+  }, [sortedV1Clips, currentV1Clip, currentTime]);
+
+  // Helper to apply a safe seek once a video element has metadata ready
+  const seekVideoSafely = (video: HTMLVideoElement, targetSec: number) => {
+    if (video.readyState < 1) return;
+    const dur = video.duration && isFinite(video.duration) && video.duration > 0 ? video.duration : targetSec + 1;
+    const safeTime = Math.min(Math.max(0.01, targetSec), Math.max(0.01, dur - 0.02));
+    try {
+      video.currentTime = safeTime;
+    } catch {
+      // ignore transient seek errors
+    }
+  };
+
+  // Synchronize preloaded V1 Video pool
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    const activeMediaId = currentV1Clip?.mediaId || null;
 
-    if (!currentV1Clip || !currentV1Clip.mediaId) {
-      // In a gap or placeholder clip: pause video element
-      if (!video.paused) {
-        video.pause();
+    videoRefs.current.forEach((video, mediaId) => {
+      if (mediaId === activeMediaId && currentV1Clip) {
+        const targetSourceTime =
+          currentV1Clip.sourceIn + Math.max(0, currentTime - currentV1Clip.start) * currentV1Clip.speed;
+
+        video.playbackRate = currentV1Clip.speed;
+        video.muted = isVideoMuted;
+
+        if (isPlaying) {
+          if (video.readyState >= 1 && Math.abs(video.currentTime - targetSourceTime) > 0.25) {
+            seekVideoSafely(video, targetSourceTime);
+          }
+          if (video.paused) {
+            video.play().catch(() => {});
+          }
+        } else {
+          if (!video.paused) {
+            video.pause();
+          }
+          const driftThreshold = targetSourceTime < 0.05 ? 0.08 : 0.04;
+          if (video.readyState >= 1 && Math.abs(video.currentTime - Math.max(0.01, targetSourceTime)) > driftThreshold) {
+            seekVideoSafely(video, targetSourceTime);
+          }
+        }
+      } else {
+        // Inactive media: pause cleanly and pre-seek if it's the next upcoming V1 clip
+        if (!video.paused) {
+          video.pause();
+        }
+        if (nextV1Clip && nextV1Clip.mediaId === mediaId && video.readyState >= 1) {
+          const nextTarget = Math.max(0.01, nextV1Clip.sourceIn);
+          if (Math.abs(video.currentTime - nextTarget) > 0.15) {
+            seekVideoSafely(video, nextTarget);
+          }
+        }
       }
-      return;
-    }
-
-    const clipUrl = mediaUrls[currentV1Clip.mediaId];
-    if (!clipUrl) {
-      if (!video.paused) video.pause();
-      return;
-    }
-
-    // Set source if changed
-    if (currentV1Src !== clipUrl) {
-      video.src = clipUrl;
-      setCurrentV1Src(clipUrl);
-    }
-
-    // Calculate target source time: sourceIn + (t - start) * speed
-    const targetSourceTime =
-      currentV1Clip.sourceIn + (currentTime - currentV1Clip.start) * currentV1Clip.speed;
-
-    // Seek if drift > 0.25s
-    if (Math.abs(video.currentTime - targetSourceTime) > 0.25) {
-      video.currentTime = targetSourceTime;
-    }
-
-    video.playbackRate = currentV1Clip.speed;
-    video.muted = isVideoMuted;
-
-    if (isPlaying) {
-      if (video.paused) {
-        video.play().catch(() => { });
-      }
-    } else {
-      if (!video.paused) {
-        video.pause();
-      }
-    }
-  }, [currentV1Clip, currentTime, isPlaying, isVideoMuted, mediaUrls, currentV1Src]);
+    });
+  }, [currentV1Clip, nextV1Clip, currentTime, isPlaying, isVideoMuted, mediaUrls]);
 
   // Filter A1 audio clips
   const a1Clips = useMemo(() => {
@@ -280,13 +325,40 @@ export function PlayerView({
           />
         ))}
 
-        {/* Video Element for V1 Track */}
-        <video
-          ref={videoRef}
-          playsInline
-          preload="auto"
-          className={`w-full h-full object-contain ${currentV1Clip && currentV1Clip.mediaId ? 'block' : 'hidden'}`}
-        />
+        {/* Preloaded V1 Video Elements (layered so clip cuts switch seamlessly without black flashes) */}
+        {v1MediaIds.map((mediaId) => {
+          const url = mediaUrls[mediaId];
+          if (!url) return null;
+          const isActiveVideo = Boolean(currentV1Clip && currentV1Clip.mediaId === mediaId);
+          return (
+            <video
+              key={mediaId}
+              ref={(el) => {
+                if (el) videoRefs.current.set(mediaId, el);
+                else videoRefs.current.delete(mediaId);
+              }}
+              src={url}
+              playsInline
+              preload="auto"
+              muted={isVideoMuted}
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                if (currentV1Clip && currentV1Clip.mediaId === mediaId) {
+                  const target =
+                    currentV1Clip.sourceIn + Math.max(0, currentTime - currentV1Clip.start) * currentV1Clip.speed;
+                  seekVideoSafely(v, target);
+                } else if (nextV1Clip && nextV1Clip.mediaId === mediaId) {
+                  seekVideoSafely(v, nextV1Clip.sourceIn);
+                } else {
+                  seekVideoSafely(v, 0.01);
+                }
+              }}
+              className={`absolute inset-0 w-full h-full object-contain ${
+                isActiveVideo ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+              }`}
+            />
+          );
+        })}
 
         {/* Placeholder Box when clip has no mediaId */}
         {currentV1Clip && !currentV1Clip.mediaId && (

@@ -664,8 +664,20 @@ export function EditorWorkspacePanel({
                                 {itemUrl ? (
                                   <video
                                     src={itemUrl}
-                                    className="w-full h-full object-cover pointer-events-none"
+                                    preload="auto"
+                                    playsInline
                                     muted
+                                    onLoadedMetadata={(e) => {
+                                      const v = e.currentTarget;
+                                      if (v.duration && isFinite(v.duration) && v.duration > 0.1) {
+                                        try {
+                                          v.currentTime = Math.min(0.5, v.duration * 0.15);
+                                        } catch {
+                                          // ignore seek errors on metadata load
+                                        }
+                                      }
+                                    }}
+                                    className="w-full h-full object-cover pointer-events-none"
                                   />
                                 ) : (
                                   <div className="flex flex-col items-center justify-center text-[#8e8e8e]">
